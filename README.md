@@ -15,8 +15,9 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 ## Features
 
 - **Two ways to sign in**
-  - **claude.ai cookie** — paste the `sessionKey` cookie from your browser (or the whole `Cookie`
-    header). Claudify checks it against claude.ai and remembers the organization that can chat.
+  - **claude.ai, inside the app** — claude.ai's own login page opens in a WebView; once you are
+    signed in, Claudify reads the session cookie out of the page's cookie jar and asks before using
+    it. Pasting a `sessionKey` cookie by hand is still there as a fallback.
   - **Anthropic API key** — paste a key from console.anthropic.com. Chats are then stored on the
     device, and the models come from the Models API.
 - **Chats** — list, search, filter starred, rename, star, delete, grouped by day (Today, Yesterday,
@@ -37,16 +38,20 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   Pebble palette, OneGit Sans throughout.
 - **Retry**, copy transcript, stop generating.
 
-## Sign in with a claude.ai cookie
+## Sign in to claude.ai
 
-1. Open [claude.ai](https://claude.ai) in a browser and sign in.
-2. Open developer tools → **Application → Cookies → https://claude.ai**.
-3. Copy the value of `sessionKey` — or right-click any request → **Copy → Copy as cURL** and paste
-   the whole `Cookie:` header into the field. Claudify trims it to the cookie pairs.
-4. Tap **Connect to Claude**.
+1. On the sign-in screen tap **Sign in to claude.ai**.
+2. claude.ai's own login page opens inside the app — password, magic link, passkey and 2FA all work
+   as they do in a browser.
+3. When the page comes back to claude.ai, Claudify reads the session cookie out of the WebView's
+   cookie jar and shows **Signed in to claude.ai — Use this session**. Tap it and you are in.
 
 The cookie is stored in the app's private preferences on the device and is only ever sent to
 `claude.ai`. Signing out forgets it.
+
+**Prefer to paste it?** Tap **Paste a cookie instead** on the sign-in screen, copy the value of
+`sessionKey` from the browser's developer tools (or the whole `Cookie:` header / Copy as cURL) and
+paste it there. **Anthropic API key** is the second tab of the same sign-in screen.
 
 ## Install
 
@@ -73,7 +78,7 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 | `data/repo/ChatRepository.kt` | Picks the back end from the sign-in; maps claude.ai message blocks to app blocks and extracts artifacts. |
 | `data/repo/LocalChatStore.kt` | JSON file of API-key chats (the Messages API is stateless). |
 | `ui/pebble/`, `ui/theme/` | The Pebble design system from PebbleTube: palette, type scale, 1,100+ glyph icon set, components. |
-| `ui/screens/` | Sign-in, Chats, Chat, Projects, Project, Artifact, Settings. |
+| `ui/screens/` | Sign-in (WebView login + paste + API key), Chats, Chat, Projects, Project, Artifact, Settings. |
 
 The claude.ai interface is undocumented and reverse-engineered from the website's own traffic. The
 request shapes follow the community notes listed in [NOTICE](NOTICE).

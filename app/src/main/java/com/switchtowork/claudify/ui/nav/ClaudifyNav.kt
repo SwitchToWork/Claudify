@@ -47,8 +47,10 @@ import com.switchtowork.claudify.ui.screens.projects.ProjectScreen
 import com.switchtowork.claudify.ui.screens.projects.ProjectsScreen
 import com.switchtowork.claudify.ui.screens.settings.SettingsScreen
 import com.switchtowork.claudify.ui.screens.signin.SignInScreen
+import com.switchtowork.claudify.ui.screens.signin.WebLoginScreen
 
 private const val ROUTE_SIGN_IN = "signin"
+private const val ROUTE_WEB_LOGIN = "web_login"
 private const val ROUTE_CHATS = "chats"
 private const val ROUTE_CHAT = "chat/{uuid}"
 private const val ROUTE_PROJECTS = "projects"
@@ -71,6 +73,21 @@ fun ClaudifyNav(graph: AppGraph) {
             composable(ROUTE_SIGN_IN) {
                 SignInScreen(
                     onDone = {
+                        nav.navigate(ROUTE_CHATS) {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenWebLogin = { nav.navigate(ROUTE_WEB_LOGIN) },
+                )
+            }
+
+            // claude.ai's own login page in a WebView: the session cookie is read from the
+            // WebView's jar once the page is back on claude.ai, then confirmed and saved.
+            composable(ROUTE_WEB_LOGIN) {
+                WebLoginScreen(
+                    onBack = { nav.popBackStack() },
+                    onSignedIn = {
                         nav.navigate(ROUTE_CHATS) {
                             popUpTo(nav.graph.id) { inclusive = true }
                             launchSingleTop = true

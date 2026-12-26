@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -154,7 +153,9 @@ fun ClaudifyNav(graph: AppGraph) {
                 current = route,
                 onSelect = { target ->
                     nav.navigate(target) {
-                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                        // Tabs always stack on Chats, so Back from any tab lands on the chat list
+                        // rather than walking through every tab visited before it.
+                        popUpTo(ROUTE_CHATS) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
                     }

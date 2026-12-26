@@ -37,11 +37,11 @@ class AppGraph(context: Context) {
         if (!cookie.contains("sessionKey=")) {
             throw ClaudeException("That does not look like a claude.ai cookie. It should contain sessionKey=…")
         }
-        settings.setCookie(cookie)
+        settings.updateCookie(cookie)
         try {
             val info = web.connect()
             settings.setOrganization(info.orgUuid, info.orgName)
-            settings.setAuthMode(AuthMode.COOKIE)
+            settings.updateAuthMode(AuthMode.COOKIE)
         } catch (e: Exception) {
             settings.signOut()
             throw e
@@ -52,12 +52,12 @@ class AppGraph(context: Context) {
     suspend fun signInWithApiKey(raw: String) {
         val key = raw.trim()
         if (key.isEmpty()) throw ClaudeException("Paste an Anthropic API key first.")
-        settings.setApiKey(key)
+        settings.updateApiKey(key)
         try {
             api.validate()
-            settings.setAuthMode(AuthMode.API_KEY)
+            settings.updateAuthMode(AuthMode.API_KEY)
         } catch (e: Exception) {
-            settings.setApiKey("")
+            settings.updateApiKey("")
             throw e
         }
     }

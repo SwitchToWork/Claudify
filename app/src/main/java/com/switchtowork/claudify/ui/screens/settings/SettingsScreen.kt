@@ -114,7 +114,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
                             PebbleSegmented(
                                 options = listOf("System", "Light", "Dark"),
                                 selected = settings.themeMode.ordinal,
-                                onSelect = { settings.setThemeMode(ThemeMode.entries[it]) },
+                                onSelect = { settings.updateThemeMode(ThemeMode.entries[it]) },
                             )
                         }
                         PebbleDivider(startInset = PebbleDim.cardPad)
@@ -123,7 +123,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
                             title = "Pitch black",
                             subtitle = "A true black page on OLED screens",
                             checked = settings.pitchBlack,
-                            onCheckedChange = settings::setPitchBlack,
+                            onCheckedChange = settings::updatePitchBlack,
                         )
                         PebbleDivider(startInset = PebbleDim.cardPad)
                         Column(Modifier.padding(horizontal = PebbleDim.cardPad, vertical = 12.dp)) {
@@ -144,7 +144,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
                                             .then(
                                                 if (selected) Modifier.border(2.dp, pal.ink, CircleShape) else Modifier,
                                             )
-                                            .clickable { settings.setAccentIndex(index) },
+                                            .clickable { settings.updateAccentIndex(index) },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (selected) {
@@ -176,7 +176,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
                             title = "Incognito by default",
                             subtitle = "New chats are deleted from Claude when you leave them",
                             checked = settings.incognitoByDefault,
-                            onCheckedChange = settings::setIncognitoByDefault,
+                            onCheckedChange = settings::updateIncognitoByDefault,
                         )
                     }
                 }
@@ -218,7 +218,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
         ModelPickerSheet(
             models = models,
             selected = settings.defaultModel,
-            onSelect = settings::setDefaultModel,
+            onSelect = settings::updateDefaultModel,
             onDismiss = { showModel = false },
         )
     }

@@ -56,32 +56,32 @@ class SettingsStore(context: Context) {
                 AuthMode.API_KEY -> apiKey.isNotBlank()
             }
 
-    fun setThemeMode(value: ThemeMode) {
+    fun updateThemeMode(value: ThemeMode) {
         themeMode = value
         prefs.edit().putString(KEY_THEME, value.name).apply()
     }
 
-    fun setPitchBlack(value: Boolean) {
+    fun updatePitchBlack(value: Boolean) {
         pitchBlack = value
         prefs.edit().putBoolean(KEY_PITCH, value).apply()
     }
 
-    fun setAccentIndex(value: Int) {
+    fun updateAccentIndex(value: Int) {
         accentIndex = value
         prefs.edit().putInt(KEY_ACCENT, value).apply()
     }
 
-    fun setAuthMode(value: AuthMode) {
+    fun updateAuthMode(value: AuthMode) {
         authMode = value
         prefs.edit().putString(KEY_AUTH_MODE, value.name).apply()
     }
 
-    fun setCookie(value: String) {
+    fun updateCookie(value: String) {
         cookie = value
         prefs.edit().putString(KEY_COOKIE, value).apply()
     }
 
-    fun setApiKey(value: String) {
+    fun updateApiKey(value: String) {
         apiKey = value
         prefs.edit().putString(KEY_API_KEY, value).apply()
     }
@@ -92,12 +92,12 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_ORG_UUID, uuid).putString(KEY_ORG_NAME, name).apply()
     }
 
-    fun setDefaultModel(value: String) {
+    fun updateDefaultModel(value: String) {
         defaultModel = value
         prefs.edit().putString(KEY_DEFAULT_MODEL, value).apply()
     }
 
-    fun setIncognitoByDefault(value: Boolean) {
+    fun updateIncognitoByDefault(value: Boolean) {
         incognitoByDefault = value
         prefs.edit().putBoolean(KEY_INCOGNITO, value).apply()
     }

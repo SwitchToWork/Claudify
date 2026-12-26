@@ -1,0 +1,31 @@
+Claudify
+Copyright (C) 2026 MockUpToAlive
+Written by BonkerUnkil (Bonki) — prompt engineering, Android debugging, UI/UX design.
+Contact: https://t.me/WorkFluentlySupport
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+Claudify is a Claude client for Android. It is not affiliated with, endorsed by, or sponsored by
+Anthropic. "Claude" and "Anthropic" are trademarks of Anthropic PBC. The claude.ai sign-in uses the
+same private endpoints the claude.ai website uses, with a session cookie the user supplies; that is
+an undocumented interface and may change or break at any time.
+
+The Pebble design language (ui/pebble/, ui/theme/PebbleTheme.kt, ui/theme/ClaudifyTheme.kt) is taken
+from PebbleTube (https://github.com/SwitchToWork/PebbleTube) and the Auris project
+(https://github.com/SwitchToWork/Auris), Copyright (C) 2026 Convx Project, licensed under GPL-3.0.
+
+The icon set in ui/pebble/PebblifyIcons.kt is drawn from Google's Material Symbols
+(https://github.com/google/material-design-icons), Copyright (C) Google LLC, licensed under the
+Apache License 2.0.
+
+OneGit Sans (res/font/onegit_sans.ttf) is the typeface Pebble is set in, as bundled by PebbleTube.
+
+The claude.ai endpoint shapes were checked against community reverse-engineering notes:
+- https://github.com/Adithyan-Defender/claude-ai-re-client
+- https://github.com/git-scarrow/claude-projects (docs/api-endpoints.md)
+- https://github.com/langmartai/lm-assist (docs/claude-ai-routes.md)
+- https://github.com/cyber-wojtek/Claude-API
+
+The Anthropic Messages API follows the public documentation at https://platform.claude.com/docs.

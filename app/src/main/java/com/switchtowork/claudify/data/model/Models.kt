@@ -1,0 +1,153 @@
+package com.switchtowork.claudify.data.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+/** A row in the chat list. Mirrors the fields claude.ai's chat_conversations endpoints return. */
+@Serializable
+data class ConversationSummary(
+    val uuid: String = "",
+    val name: String = "",
+    val summary: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    val model: String? = null,
+    @SerialName("project_uuid") val projectUuid: String? = null,
+    @SerialName("is_starred") val isStarred: Boolean = false,
+    @SerialName("is_temporary") val isTemporary: Boolean = false,
+)
+
+/** A conversation as the detail endpoint returns it (rendering_mode=messages). */
+@Serializable
+data class ConversationDetail(
+    val uuid: String = "",
+    val name: String = "",
+    val model: String? = null,
+    @SerialName("project_uuid") val projectUuid: String? = null,
+    @SerialName("is_starred") val isStarred: Boolean = false,
+    @SerialName("current_leaf_message_uuid") val leafMessageUuid: String? = null,
+    @SerialName("chat_messages") val messages: List<RawMessage> = emptyList(),
+)
+
+@Serializable
+data class RawMessage(
+    val uuid: String = "",
+    val index: Int = 0,
+    val sender: String = "assistant",
+    val text: String = "",
+    val content: List<RawBlock>? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class RawBlock(
+    val type: String = "",
+    val text: String? = null,
+    val thinking: String? = null,
+    val name: String? = null,
+    val input: JsonObject? = null,
+)
+
+/** A message as the app draws it. Serializable so API-key chats can be stored on the device. */
+@Serializable
+data class ChatMessage(
+    val uuid: String = "",
+    /** "human" or "assistant". */
+    val role: String = "assistant",
+    val blocks: List<MessageBlock> = emptyList(),
+    val createdAt: String? = null,
+) {
+    val isHuman: Boolean get() = role == "human"
+}
+
+@Serializable
+sealed interface MessageBlock {
+    @Serializable
+    @SerialName("text")
+    data class Text(val text: String) : MessageBlock
+
+    @Serializable
+    @SerialName("thinking")
+    data class Thinking(val text: String) : MessageBlock
+
+    @Serializable
+    @SerialName("artifact")
+    data class Artifact(
+        val id: String,
+        val title: String,
+        val type: String,
+        val content: String,
+    ) : MessageBlock
+
+    @Serializable
+    @SerialName("tool")
+    data class Tool(val name: String, val detail: String? = null) : MessageBlock
+
+    @Serializable
+    @SerialName("image")
+    data class Image(val name: String, val mime: String, val base64: String) : MessageBlock
+}
+
+/** A file the user attached to a message. Text is sent inline; images are uploaded first. */
+data class PendingAttachment(
+    val name: String,
+    val mime: String,
+    val size: Int,
+    val text: String? = null,
+    val base64: String? = null,
+    val fileUuid: String? = null,
+) {
+    val isImage: Boolean get() = mime.startsWith("image/")
+}
+
+@Serializable
+data class Project(
+    val uuid: String = "",
+    val name: String = "",
+    val description: String? = null,
+    @SerialName("prompt_template") val instructions: String? = null,
+    @SerialName("is_starred") val isStarred: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class ProjectDoc(
+    val uuid: String = "",
+    @SerialName("file_name") val fileName: String = "",
+    val content: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class ProjectFile(
+    val uuid: String = "",
+    @SerialName("file_name") val fileName: String = "",
+    @SerialName("file_type") val fileType: String? = null,
+    @SerialName("file_size") val fileSize: Long? = null,
+)
+
+/** What the sign-in check hands back. */
+data class AccountInfo(
+    val orgUuid: String,
+    val orgName: String,
+    val detail: String = "",
+)
+
+/** A model the picker can offer. */
+data class ModelInfo(
+    val id: String,
+    val label: String,
+    val note: String = "",
+    val tag: String? = null,
+)
+
+/** One turn of the conversation, ready to be sent to the Anthropic Messages API. */
+data class ApiTurn(
+    val role: String,
+    val text: String,
+    val images: List<ApiImage> = emptyList(),
+)
+
+data class ApiImage(val mime: String, val base64: String)

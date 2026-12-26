@@ -1,0 +1,517 @@
+package com.switchtowork.claudify.data.remote
+
+import com.switchtowork.claudify.data.model.AccountInfo
+import com.switchtowork.claudify.data.model.ConversationDetail
+import com.switchtowork.claudify.data.model.ConversationSummary
+import com.switchtowork.claudify.data.model.Project
+import com.switchtowork.claudify.data.model.ProjectDoc
+import com.switchtowork.claudify.data.model.RawBlock
+import com.switchtowork.claudify.data.model.RawMessage
+import com.switchtowork.claudify.data.settings.SettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.TimeZone
+import java.util.UUID
+
+/** A text file sent inline in the completion body. claude.ai calls this channel "attachments". */
+data class TextAttachment(
+    val fileName: String,
+    val fileType: String,
+    val fileSize: Int,
+    val content: String,
+)
+
+/** One prompt on a claude.ai conversation. */
+data class CompletionRequest(
+    val conversationUuid: String,
+    val model: String,
+    val prompt: String,
+    val parentMessageUuid: String? = null,
+    val attachments: List<TextAttachment> = emptyList(),
+    val fileUuids: List<String> = emptyList(),
+    val humanMessageUuid: String = UUID.randomUUID().toString(),
+    val assistantMessageUuid: String = UUID.randomUUID().toString(),
+    val timezone: String = TimeZone.getDefault().id,
+)
+
+/**
+ * The claude.ai web back end: the same private endpoints the website calls, authenticated with the
+ * session cookie the user pasted. Unofficial, undocumented and liable to change.
+ */
+class ClaudeWebClient(
+    private val settings: SettingsStore,
+    private val http: OkHttpClient,
+) {
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+        }
+
+    private fun org(): String = settings.orgUuid.ifBlank { throw ClaudeException("Not signed in to claude.ai.") }
+
+    private fun cookieHeader(): String = settings.cookie.trim().replace("\r", "").replace("\n", "")
+
+    private fun cookieValue(name: String): String? =
+        cookieHeader()
+            .split(";")
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$name=") }
+            ?.substringAfter("=")
+            ?.takeIf { it.isNotBlank() }
+
+    private fun Request.Builder.claude(accept: String = "application/json"): Request.Builder {
+        header("User-Agent", USER_AGENT)
+        header("Accept", accept)
+        header("Accept-Language", "en-US,en;q=0.9")
+        header("Origin", "https://claude.ai")
+        header("Referer", "https://claude.ai/")
+        header("Cookie", cookieHeader())
+        header("anthropic-client-platform", "web_claude_ai")
+        cookieValue("anthropic-device-id")?.let { header("anthropic-device-id", it) }
+        cookieValue("activitySessionId")?.let { header("activity-session-id", it) }
+        return this
+    }
+
+    private fun execute(request: Request): String {
+        try {
+            http.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw ClaudeException(httpError(resp.code, body))
+                return body
+            }
+        } catch (e: IOException) {
+            throw ClaudeException("Could not reach claude.ai. Check your connection and try again.")
+        }
+    }
+
+    private fun httpError(code: Int, body: String): String =
+        when (code) {
+            401, 403 -> "Claude refused the session (HTTP $code). Your cookie may have expired — sign out and paste a fresh one."
+            404 -> "Claude could not find that (HTTP 404)."
+            429 -> "Claude is rate limiting this account right now (HTTP 429). Try again in a moment."
+            else -> "Claude returned HTTP $code. ${body.take(180)}"
+        }
+
+    /** Checks the cookie and picks the organization that can chat. */
+    suspend fun connect(): AccountInfo =
+        withContext(Dispatchers.IO) {
+            val body = execute(Request.Builder().url("$BASE/organizations").claude().get().build())
+            val array = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull()
+                ?: throw ClaudeException("claude.ai answered with something unexpected. Check the cookie and try again.")
+            val orgs = array.mapNotNull { it as? JsonObject }
+            if (orgs.isEmpty()) throw ClaudeException("This cookie has no Claude organization attached to it.")
+            val chatOrg =
+                orgs.firstOrNull { o -> o.arr("capabilities")?.any { (it as? JsonPrimitive)?.contentOrNull == "chat" } == true }
+                    ?: orgs.first()
+            val uuid = chatOrg.str("uuid") ?: throw ClaudeException("claude.ai did not return an organization id.")
+            AccountInfo(orgUuid = uuid, orgName = chatOrg.str("name") ?: "Claude account")
+        }
+
+    suspend fun listConversations(
+        limit: Int = 60,
+        offset: Int = 0,
+        projectUuid: String? = null,
+    ): List<ConversationSummary> =
+        withContext(Dispatchers.IO) {
+            val query =
+                buildString {
+                    append("limit=").append(limit).append("&offset=").append(offset).append("&consistency=strong")
+                    if (!projectUuid.isNullOrBlank()) append("&project_uuid=").append(projectUuid)
+                }
+            val v2 = "$BASE/organizations/${org()}/chat_conversations_v2?$query"
+            val body = runCatching { execute(Request.Builder().url(v2).claude().get().build()) }.getOrNull()
+            if (body != null) {
+                val el = runCatching { json.parseToJsonElement(body) }.getOrNull()
+                val array =
+                    when {
+                        el is JsonObject && el["data"] is JsonArray -> el["data"] as JsonArray
+                        el is JsonArray -> el
+                        else -> null
+                    }
+                if (array != null) return@withContext decodeConversations(array)
+            }
+            // Older accounts still answer the original endpoint with a bare array.
+            val legacy =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/chat_conversations?limit=$limit&offset=$offset")
+                        .claude()
+                        .get()
+                        .build(),
+                )
+            val array = runCatching { json.parseToJsonElement(legacy) as? JsonArray }.getOrNull() ?: JsonArray(emptyList())
+            decodeConversations(array)
+        }
+
+    private fun decodeConversations(array: JsonArray): List<ConversationSummary> =
+        runCatching { json.decodeFromJsonElement(ListSerializer(ConversationSummary.serializer()), array) }
+            .getOrElse { emptyList() }
+
+    suspend fun getConversation(uuid: String): ConversationDetail =
+        withContext(Dispatchers.IO) {
+            val url =
+                "$BASE/organizations/${org()}/chat_conversations/$uuid" +
+                    "?tree=True&rendering_mode=messages&render_all_tools=true"
+            val body = execute(Request.Builder().url(url).claude().get().build())
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+                ?: throw ClaudeException("Could not read this conversation.")
+            ConversationDetail(
+                uuid = root.str("uuid") ?: uuid,
+                name = root.str("name") ?: "",
+                model = root.str("model"),
+                projectUuid = root.str("project_uuid"),
+                isStarred = root.bool("is_starred") ?: false,
+                leafMessageUuid = root.str("current_leaf_message_uuid"),
+                messages =
+                    (root.arr("chat_messages") ?: JsonArray(emptyList())).mapNotNull { it as? JsonObject }.map { m ->
+                        RawMessage(
+                            uuid = m.str("uuid") ?: "",
+                            index = m.int("index") ?: 0,
+                            sender = m.str("sender") ?: "assistant",
+                            text = m.str("text") ?: "",
+                            content =
+                                (m.arr("content") ?: JsonArray(emptyList())).mapNotNull { it as? JsonObject }.map { b ->
+                                    RawBlock(
+                                        type = b.str("type") ?: "",
+                                        text = b.str("text"),
+                                        thinking = b.str("thinking"),
+                                        name = b.str("name"),
+                                        input = b["input"] as? JsonObject,
+                                    )
+                                },
+                            createdAt = m.str("created_at"),
+                        )
+                    },
+            )
+        }
+
+    suspend fun createConversation(name: String, projectUuid: String? = null): String =
+        withContext(Dispatchers.IO) {
+            val uuid = UUID.randomUUID().toString()
+            val payload =
+                buildJsonObject {
+                    put("name", name)
+                    put("uuid", uuid)
+                    if (!projectUuid.isNullOrBlank()) put("project_uuid", projectUuid)
+                }
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/chat_conversations")
+                        .claude()
+                        .post(payload.toString().toRequestBody(JSON_MEDIA))
+                        .build(),
+                )
+            val obj = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            obj?.str("uuid") ?: uuid
+        }
+
+    suspend fun updateConversation(uuid: String, name: String? = null, starred: Boolean? = null) {
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    if (name != null) put("name", name)
+                    if (starred != null) put("is_starred", starred)
+                }
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/chat_conversations/$uuid")
+                    .claude()
+                    .put(payload.toString().toRequestBody(JSON_MEDIA))
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    suspend fun deleteConversation(uuid: String) {
+        withContext(Dispatchers.IO) {
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/chat_conversations/$uuid")
+                    .claude()
+                    .delete()
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    /** Sends one prompt and streams the reply as SSE events. */
+    fun streamCompletion(request: CompletionRequest): Flow<StreamEvent> =
+        flow {
+            val payload =
+                buildJsonObject {
+                    put("prompt", request.prompt)
+                    put("timezone", request.timezone)
+                    put("locale", "en-US")
+                    if (request.model.isNotBlank()) put("model", request.model)
+                    put("rendering_mode", "messages")
+                    put("parent_message_uuid", request.parentMessageUuid ?: NULL_UUID)
+                    put(
+                        "turn_message_uuids",
+                        buildJsonObject {
+                            put("human_message_uuid", request.humanMessageUuid)
+                            put("assistant_message_uuid", request.assistantMessageUuid)
+                        },
+                    )
+                    put(
+                        "personalized_styles",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("type", "default")
+                                    put("key", "Default")
+                                    put("name", "Normal")
+                                },
+                            )
+                        },
+                    )
+                    put(
+                        "tools",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("type", "web_search_v0")
+                                    put("name", "web_search")
+                                },
+                            )
+                            add(
+                                buildJsonObject {
+                                    put("type", "artifacts_v0")
+                                    put("name", "artifacts")
+                                },
+                            )
+                        },
+                    )
+                    put(
+                        "attachments",
+                        buildJsonArray {
+                            request.attachments.forEach { a ->
+                                add(
+                                    buildJsonObject {
+                                        put("file_name", a.fileName)
+                                        put("file_type", a.fileType)
+                                        put("file_size", a.fileSize)
+                                        put("extracted_content", a.content)
+                                        put("origin", "user_upload")
+                                        put("kind", "file")
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    put(
+                        "files",
+                        buildJsonArray {
+                            request.fileUuids.forEach { add(JsonPrimitive(it)) }
+                        },
+                    )
+                    put("sync_sources", buildJsonArray {})
+                }
+            val url = "$BASE/organizations/${org()}/chat_conversations/${request.conversationUuid}/completion"
+            val builder =
+                Request.Builder()
+                    .url(url)
+                    .claude(accept = "text/event-stream")
+                    .header("Content-Type", "application/json")
+                    .header("TE", "trailers")
+                    .post(payload.toString().toRequestBody(JSON_MEDIA))
+            val response =
+                try {
+                    http.newCall(builder.build()).execute()
+                } catch (e: IOException) {
+                    emit(StreamEvent.Failure("Could not reach claude.ai. Check your connection and try again."))
+                    return@flow
+                }
+            response.use { resp ->
+                if (!resp.isSuccessful) {
+                    emit(StreamEvent.Failure(httpError(resp.code, resp.body?.string().orEmpty())))
+                    return@flow
+                }
+                val source = resp.body?.source()
+                if (source == null) {
+                    emit(StreamEvent.Failure("Claude returned an empty response."))
+                    return@flow
+                }
+                while (currentCoroutineContext().isActive) {
+                    val line = source.readUtf8Line() ?: break
+                    val trimmed = line.trim()
+                    if (!trimmed.startsWith("data:")) continue
+                    val data = trimmed.removePrefix("data:").trim()
+                    ClaudeStreamParser.parse(data).forEach { emit(it) }
+                }
+            }
+        }.flowOn(Dispatchers.IO)
+
+    /** Uploads a binary (an image) and returns the file_uuid the completion body takes. */
+    suspend fun uploadFile(name: String, mime: String, bytes: ByteArray): String =
+        withContext(Dispatchers.IO) {
+            val multipart =
+                MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaTypeOrNull()))
+                    .build()
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/${org()}/upload")
+                        .claude()
+                        .post(multipart)
+                        .build(),
+                )
+            val obj = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            obj?.str("file_uuid") ?: obj?.str("uuid")
+                ?: throw ClaudeException("The upload did not return a file id.")
+        }
+
+    // ── Projects ────────────────────────────────────────────────────────────
+
+    suspend fun listProjects(): List<Project> =
+        withContext(Dispatchers.IO) {
+            val url = "$BASE/organizations/${org()}/projects?include_harmony_projects=true&limit=100"
+            val body = execute(Request.Builder().url(url).claude().get().build())
+            val array = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: JsonArray(emptyList())
+            runCatching { json.decodeFromJsonElement(ListSerializer(Project.serializer()), array) }.getOrElse { emptyList() }
+        }
+
+    suspend fun getProject(uuid: String): Project =
+        withContext(Dispatchers.IO) {
+            val body = execute(Request.Builder().url("$BASE/organizations/${org()}/projects/$uuid").claude().get().build())
+            runCatching { json.decodeFromString(Project.serializer(), body) }
+                .getOrElse { throw ClaudeException("Could not read this project.") }
+        }
+
+    suspend fun createProject(name: String, description: String): Project =
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    put("name", name)
+                    put("description", description)
+                    put("is_private", true)
+                }
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/projects")
+                        .claude()
+                        .post(payload.toString().toRequestBody(JSON_MEDIA))
+                        .build(),
+                )
+            runCatching { json.decodeFromString(Project.serializer(), body) }
+                .getOrElse { throw ClaudeException("The project was created but the reply could not be read.") }
+        }
+
+    suspend fun updateProject(
+        uuid: String,
+        name: String? = null,
+        description: String? = null,
+        instructions: String? = null,
+    ): Project =
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    if (name != null) put("name", name)
+                    if (description != null) put("description", description)
+                    if (instructions != null) put("prompt_template", instructions)
+                }
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/projects/$uuid")
+                        .claude()
+                        .put(payload.toString().toRequestBody(JSON_MEDIA))
+                        .build(),
+                )
+            runCatching { json.decodeFromString(Project.serializer(), body) }
+                .getOrElse { throw ClaudeException("The project was saved but the reply could not be read.") }
+        }
+
+    suspend fun deleteProject(uuid: String) {
+        withContext(Dispatchers.IO) {
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/projects/$uuid")
+                    .claude()
+                    .delete()
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    suspend fun listProjectDocs(projectUuid: String): List<ProjectDoc> =
+        withContext(Dispatchers.IO) {
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/projects/$projectUuid/docs")
+                        .claude()
+                        .get()
+                        .build(),
+                )
+            val array = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: JsonArray(emptyList())
+            runCatching { json.decodeFromJsonElement(ListSerializer(ProjectDoc.serializer()), array) }.getOrElse { emptyList() }
+        }
+
+    suspend fun addProjectDoc(projectUuid: String, fileName: String, content: String) {
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    put("file_name", fileName)
+                    put("content", content)
+                }
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/projects/$projectUuid/docs")
+                    .claude()
+                    .post(payload.toString().toRequestBody(JSON_MEDIA))
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    suspend fun deleteProjectDoc(projectUuid: String, docUuid: String) {
+        withContext(Dispatchers.IO) {
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/projects/$projectUuid/docs/$docUuid")
+                    .claude()
+                    .delete()
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    companion object {
+        private const val BASE = "https://claude.ai/api"
+        const val NULL_UUID = "00000000-0000-4000-8000-000000000000"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaTypeOrNull()
+    }
+}

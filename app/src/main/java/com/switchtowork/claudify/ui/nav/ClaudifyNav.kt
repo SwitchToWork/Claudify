@@ -1,0 +1,225 @@
+package com.switchtowork.claudify.ui.nav
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.switchtowork.claudify.di.AppGraph
+import com.switchtowork.claudify.ui.pebble.PebbleDim
+import com.switchtowork.claudify.ui.pebble.PebbleType
+import com.switchtowork.claudify.ui.pebble.PebblifyIcons
+import com.switchtowork.claudify.ui.pebble.pebble
+import com.switchtowork.claudify.ui.screens.artifact.ArtifactScreen
+import com.switchtowork.claudify.ui.screens.chat.ChatScreen
+import com.switchtowork.claudify.ui.screens.chat.ChatViewModel
+import com.switchtowork.claudify.ui.screens.chats.ChatsScreen
+import com.switchtowork.claudify.ui.screens.projects.ProjectScreen
+import com.switchtowork.claudify.ui.screens.projects.ProjectsScreen
+import com.switchtowork.claudify.ui.screens.settings.SettingsScreen
+import com.switchtowork.claudify.ui.screens.signin.SignInScreen
+
+private const val ROUTE_SIGN_IN = "signin"
+private const val ROUTE_CHATS = "chats"
+private const val ROUTE_CHAT = "chat/{uuid}"
+private const val ROUTE_PROJECTS = "projects"
+private const val ROUTE_PROJECT = "project/{uuid}"
+private const val ROUTE_ARTIFACT = "artifact/{id}"
+private const val ROUTE_SETTINGS = "settings"
+
+@Composable
+fun ClaudifyNav(graph: AppGraph) {
+    val nav = rememberNavController()
+    val backStackEntry by nav.currentBackStackEntryAsState()
+    val route = backStackEntry?.destination?.route.orEmpty()
+    val showBar = route == ROUTE_CHATS || route == ROUTE_PROJECTS || route == ROUTE_SETTINGS
+
+    Box(Modifier.fillMaxSize()) {
+        NavHost(
+            navController = nav,
+            startDestination = if (graph.settings.isSignedIn) ROUTE_CHATS else ROUTE_SIGN_IN,
+        ) {
+            composable(ROUTE_SIGN_IN) {
+                SignInScreen(
+                    onDone = {
+                        nav.navigate(ROUTE_CHATS) {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
+            composable(ROUTE_CHATS) {
+                ChatsScreen(
+                    onOpenChat = { id -> nav.navigate("chat/$id") },
+                    onNewChat = { nav.navigate("chat/new") },
+                )
+            }
+
+            composable(
+                route = ROUTE_CHAT,
+                arguments = listOf(navArgument("uuid") { type = NavType.StringType }),
+            ) { entry ->
+                val uuid = entry.arguments?.getString("uuid")
+                val vm: ChatViewModel =
+                    viewModel(
+                        factory =
+                            viewModelFactory {
+                                initializer { ChatViewModel(graph.chats, graph.settings, uuid) }
+                            },
+                    )
+                ChatScreen(
+                    vm = vm,
+                    onBack = { nav.popBackStack() },
+                    onOpenArtifact = { id -> nav.navigate("artifact/$id") },
+                    onNewChat = {
+                        val currentId = entry.destination.id
+                        nav.navigate("chat/new") {
+                            popUpTo(currentId) { inclusive = true }
+                        }
+                    },
+                )
+            }
+
+            composable(ROUTE_PROJECTS) {
+                ProjectsScreen(onOpenProject = { id -> nav.navigate("project/$id") })
+            }
+
+            composable(
+                route = ROUTE_PROJECT,
+                arguments = listOf(navArgument("uuid") { type = NavType.StringType }),
+            ) { entry ->
+                ProjectScreen(
+                    uuid = entry.arguments?.getString("uuid").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                    onOpenChat = { id -> nav.navigate("chat/$id") },
+                )
+            }
+
+            composable(
+                route = ROUTE_ARTIFACT,
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { entry ->
+                ArtifactScreen(
+                    id = entry.arguments?.getString("id").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                )
+            }
+
+            composable(ROUTE_SETTINGS) {
+                SettingsScreen(
+                    onSignedOut = {
+                        nav.navigate(ROUTE_SIGN_IN) {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+        }
+
+        if (showBar) {
+            ClaudifyBottomBar(
+                current = route,
+                onSelect = { target ->
+                    nav.navigate(target) {
+                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+private data class NavTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+)
+
+private val tabs =
+    listOf(
+        NavTab(ROUTE_CHATS, "Chats", PebblifyIcons.Forum),
+        NavTab(ROUTE_PROJECTS, "Projects", PebblifyIcons.Folder),
+        NavTab(ROUTE_SETTINGS, "Settings", PebblifyIcons.Settings),
+    )
+
+/**
+ * Pebble's floating tab bar: one pill over the page, and a single highlight that travels between
+ * tabs — the chosen tab is the accent fill with its name showing, the others are bare icons.
+ */
+@Composable
+private fun ClaudifyBottomBar(
+    current: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pal = pebble
+    Surface(
+        modifier = modifier.padding(horizontal = 24.dp, vertical = 14.dp).navigationBarsPadding(),
+        shape = RoundedCornerShape(PebbleDim.pill),
+        color = pal.card,
+        tonalElevation = 0.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            Modifier.animateContentSize().padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = current == tab.route
+                val bg by animateColorAsState(if (selected) pal.accent else Color.Transparent, tween(240), label = "tabBg")
+                val fg by animateColorAsState(if (selected) pal.onAccent else pal.muted, tween(240), label = "tabFg")
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(PebbleDim.pill))
+                        .background(bg)
+                        .clickable { if (!selected) onSelect(tab.route) }
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(tab.icon, tab.label, tint = fg, modifier = Modifier.size(20.dp))
+                    if (selected) {
+                        Text(tab.label, style = PebbleType.pill, color = fg)
+                    }
+                }
+            }
+        }
+    }
+}

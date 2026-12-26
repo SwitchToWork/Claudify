@@ -1,0 +1,584 @@
+package com.switchtowork.claudify.ui.screens.chat
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.switchtowork.claudify.data.model.ArtifactPreview
+import com.switchtowork.claudify.data.model.ArtifactStore
+import com.switchtowork.claudify.data.model.ChatMessage
+import com.switchtowork.claudify.data.model.MessageBlock
+import com.switchtowork.claudify.data.model.ModelCatalog
+import com.switchtowork.claudify.data.model.PendingAttachment
+import com.switchtowork.claudify.ui.components.ConfirmDialog
+import com.switchtowork.claudify.ui.components.ErrorLine
+import com.switchtowork.claudify.ui.components.MarkdownText
+import com.switchtowork.claudify.ui.components.ModelPickerSheet
+import com.switchtowork.claudify.ui.components.PebbleActionSheet
+import com.switchtowork.claudify.ui.components.SheetAction
+import com.switchtowork.claudify.ui.components.TextInputDialog
+import com.switchtowork.claudify.ui.components.readAttachment
+import com.switchtowork.claudify.ui.pebble.PebbleBadge
+import com.switchtowork.claudify.ui.pebble.PebbleDim
+import com.switchtowork.claudify.ui.pebble.PebbleEmpty
+import com.switchtowork.claudify.ui.pebble.PebblePage
+import com.switchtowork.claudify.ui.pebble.PebblePill
+import com.switchtowork.claudify.ui.pebble.PebbleRoundButton
+import com.switchtowork.claudify.ui.pebble.PebbleTone
+import com.switchtowork.claudify.ui.pebble.PebbleTopBar
+import com.switchtowork.claudify.ui.pebble.PebbleType
+import com.switchtowork.claudify.ui.pebble.PebblifyIcons
+import com.switchtowork.claudify.ui.pebble.pebble
+
+@Composable
+fun ChatScreen(
+    vm: ChatViewModel,
+    onBack: () -> Unit,
+    onOpenArtifact: (String) -> Unit,
+    onNewChat: () -> Unit,
+) {
+    val state = vm.state
+    val pal = pebble
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var input by rememberSaveable { mutableStateOf("") }
+    var showModel by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                readAttachment(context, uri)?.let { vm.addAttachment(it) }
+            }
+        }
+
+    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.blocks?.size) {
+        if (state.messages.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(state.messages.lastIndex) }
+        }
+    }
+
+    PebblePage {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .imePadding(),
+        ) {
+            PebbleTopBar(
+                title = if (state.incognito && state.messages.isEmpty()) "Incognito chat" else state.title,
+                eyebrow = ModelCatalog.labelFor(state.model),
+                onBack = onBack,
+                actions = {
+                    PebbleRoundButton(PebblifyIcons.Add, "New chat", onNewChat, size = 40.dp, iconSize = 18.dp)
+                    PebbleRoundButton(PebblifyIcons.More, "Chat options", { showMore = true }, size = 40.dp, iconSize = 18.dp)
+                },
+            )
+
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    state.loading && state.messages.isEmpty() -> {
+                        Column(Modifier.padding(horizontal = PebbleDim.gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PebbleBadge("Loading this chat…", tone = PebbleTone.Quiet)
+                        }
+                    }
+                    state.messages.isEmpty() -> {
+                        EmptyChat(onSuggestion = { input = it })
+                    }
+                    else -> {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(
+                                items = state.messages,
+                                key = { it.uuid.ifBlank { it.hashCode().toString() } },
+                            ) { message ->
+                                MessageItem(
+                                    message = message,
+                                    streaming = state.streaming,
+                                    onOpenArtifact = onOpenArtifact,
+                                )
+                            }
+                            if (state.error != null) {
+                                item {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ErrorLine(state.error)
+                                        if (!state.streaming) {
+                                            PebblePill(
+                                                text = "Try again",
+                                                onClick = vm::retry,
+                                                icon = PebblifyIcons.Refresh,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
+                    }
+                }
+            }
+
+            ChatComposer(
+                value = input,
+                onValueChange = { input = it },
+                streaming = state.streaming,
+                attachments = state.attachments,
+                modelLabel = ModelCatalog.shortLabel(state.model),
+                incognito = state.incognito,
+                canToggleIncognito = state.messages.isEmpty(),
+                onPickModel = { showModel = true },
+                onToggleIncognito = vm::toggleIncognito,
+                onAttach = { picker.launch(arrayOf("image/*", "text/*", "application/json", "application/pdf", "*/*")) },
+                onRemoveAttachment = vm::removeAttachment,
+                onSend = {
+                    vm.send(input)
+                    input = ""
+                },
+                onStop = vm::stop,
+            )
+        }
+    }
+
+    if (showModel) {
+        ModelPickerSheet(
+            models = ModelCatalog.webModels,
+            selected = state.model,
+            onSelect = vm::setModel,
+            onDismiss = { showModel = false },
+        )
+    }
+
+    if (showMore) {
+        PebbleActionSheet(
+            title = state.title,
+            subtitle = ModelCatalog.labelFor(state.model),
+            actions =
+                listOf(
+                    SheetAction("Rename", PebblifyIcons.Edit) { showRename = true },
+                    SheetAction(if (state.isStarred) "Remove star" else "Star", if (state.isStarred) PebblifyIcons.StarFilled else PebblifyIcons.Star) { vm.toggleStar() },
+                    SheetAction("Copy transcript", PebblifyIcons.ContentCopy) {
+                        clipboard.setText(AnnotatedString(transcript(state.messages)))
+                    },
+                    SheetAction("Delete chat", PebblifyIcons.Trash, danger = true) { showDelete = true },
+                ),
+            onDismiss = { showMore = false },
+        )
+    }
+
+    if (showRename) {
+        TextInputDialog(
+            title = "Rename chat",
+            initial = state.title,
+            confirmLabel = "Rename",
+            onConfirm = { vm.rename(it) },
+            onDismiss = { showRename = false },
+        )
+    }
+
+    if (showDelete) {
+        ConfirmDialog(
+            title = "Delete this chat?",
+            message = "It will be removed from your Claude account. This cannot be undone.",
+            confirmLabel = "Delete",
+            danger = true,
+            onConfirm = { vm.deleteChat(onBack) },
+            onDismiss = { showDelete = false },
+        )
+    }
+
+    if (state.incognito && state.messages.isEmpty()) {
+        // Nothing to draw: the composer's Incognito pill already says what this chat is.
+    }
+}
+
+private fun transcript(messages: List<ChatMessage>): String =
+    messages.joinToString("\n\n") { message ->
+        val who = if (message.isHuman) "You" else "Claude"
+        val body =
+            message.blocks.joinToString("\n\n") { block ->
+                when (block) {
+                    is MessageBlock.Text -> block.text
+                    is MessageBlock.Thinking -> "(thinking)\n${block.text}"
+                    is MessageBlock.Artifact -> "[Artifact: ${block.title}]\n${block.content}"
+                    is MessageBlock.Tool -> "[${block.name}]"
+                    is MessageBlock.Image -> "[Image: ${block.name}]"
+                }
+            }
+        "$who:\n$body"
+    }
+
+@Composable
+private fun EmptyChat(onSuggestion: (String) -> Unit) {
+    val pal = pebble
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(pal.soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(PebblifyIcons.Sparkle, null, tint = pal.accent, modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("What can I help with?", style = PebbleType.sheetTitle, color = pal.ink)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Ask anything, attach a file, or open an artifact from the reply.",
+            style = PebbleType.body,
+            color = pal.muted,
+        )
+        Spacer(Modifier.height(22.dp))
+        val suggestions =
+            listOf(
+                "Explain this code like I am new to it",
+                "Draft a polite email asking for a refund",
+                "Plan a three-day trip to Kerala",
+            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            suggestions.forEach { text ->
+                PebblePill(text = text, onClick = { onSuggestion(text) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageItem(
+    message: ChatMessage,
+    streaming: Boolean,
+    onOpenArtifact: (String) -> Unit,
+) {
+    val pal = pebble
+    if (message.isHuman) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(pal.soft)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                message.blocks.forEach { block ->
+                    when (block) {
+                        is MessageBlock.Text -> Text(block.text, style = PebbleType.body.copy(fontSize = 15.sp), color = pal.ink)
+                        is MessageBlock.Image -> PebbleBadge("Image · ${block.name}", icon = PebblifyIcons.Image, tone = PebbleTone.Quiet)
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Box(
+            Modifier
+                .padding(top = 2.dp)
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(pal.soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(PebblifyIcons.Sparkle, null, tint = pal.accent, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (message.blocks.isEmpty()) {
+                Text(
+                    if (streaming) "Thinking…" else "No reply yet.",
+                    style = PebbleType.body,
+                    color = pal.muted,
+                )
+            }
+            message.blocks.forEach { block ->
+                BlockView(block, onOpenArtifact)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockView(block: MessageBlock, onOpenArtifact: (String) -> Unit) {
+    when (block) {
+        is MessageBlock.Text -> MarkdownText(block.text)
+        is MessageBlock.Thinking -> ThinkingBlock(block.text)
+        is MessageBlock.Artifact -> ArtifactCard(block) { onOpenArtifact(block.id) }
+        is MessageBlock.Tool -> PebbleBadge(toolLabel(block.name), icon = PebblifyIcons.Bolt, tone = PebbleTone.Quiet)
+        is MessageBlock.Image -> PebbleBadge(block.name, icon = PebblifyIcons.Image, tone = PebbleTone.Quiet)
+    }
+}
+
+private fun toolLabel(name: String): String =
+    when (name) {
+        "web_search" -> "Searched the web"
+        "artifacts" -> "Artifact"
+        else -> name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+@Composable
+private fun ThinkingBlock(text: String) {
+    val pal = pebble
+    var open by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(if (open) 90f else 0f, label = "thinkChevron")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PebbleDim.tile))
+            .background(pal.panel),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(PebblifyIcons.Sparkle, null, tint = pal.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Thinking", style = PebbleType.label, color = pal.muted, modifier = Modifier.weight(1f))
+            Icon(
+                PebblifyIcons.Chevron,
+                null,
+                tint = pal.muted,
+                modifier = Modifier.size(18.dp).rotate(rotation),
+            )
+        }
+        AnimatedVisibility(visible = open) {
+            Text(
+                text,
+                style = PebbleType.caption,
+                color = pal.muted,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+            )
+        }
+    }
+}
+
+/** The artifact a reply produced, as a card that opens the viewer. */
+@Composable
+fun ArtifactCard(artifact: MessageBlock.Artifact, onClick: () -> Unit) {
+    val pal = pebble
+    val kind = ArtifactStore.previewKind(artifact.type)
+    val icon =
+        when (kind) {
+            ArtifactPreview.HTML, ArtifactPreview.SVG -> PebblifyIcons.Code
+            ArtifactPreview.MARKDOWN -> PebblifyIcons.Article
+            ArtifactPreview.CODE -> PebblifyIcons.Code
+        }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PebbleDim.panel))
+            .background(pal.panel)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(pal.soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = pal.accentDeep, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(artifact.title, style = PebbleType.row, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(typeLabel(artifact.type), style = PebbleType.caption, color = pal.muted)
+        }
+        Spacer(Modifier.width(8.dp))
+        PebbleBadge("Open", tone = PebbleTone.Accent)
+    }
+}
+
+private fun typeLabel(type: String): String =
+    when {
+        type.contains("html", true) -> "Web page"
+        type.contains("svg", true) -> "SVG image"
+        type.contains("markdown", true) -> "Markdown"
+        else -> "Code"
+    }
+
+@Composable
+private fun ChatComposer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    streaming: Boolean,
+    attachments: List<PendingAttachment>,
+    modelLabel: String,
+    incognito: Boolean,
+    canToggleIncognito: Boolean,
+    onPickModel: () -> Unit,
+    onToggleIncognito: () -> Unit,
+    onAttach: () -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val pal = pebble
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 6.dp),
+    ) {
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEachIndexed { index, attachment ->
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(PebbleDim.pill))
+                            .background(pal.chip)
+                            .clickable { onRemoveAttachment(index) }
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            if (attachment.isImage) PebblifyIcons.Image else PebblifyIcons.AttachFile,
+                            null,
+                            tint = pal.muted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            attachment.name,
+                            style = PebbleType.label,
+                            color = pal.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 140.dp),
+                        )
+                        Icon(PebblifyIcons.Close, "Remove", tint = pal.muted, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(pal.card)
+                    .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                PebbleRoundButton(
+                    icon = PebblifyIcons.AttachFile,
+                    description = "Attach a file",
+                    onClick = onAttach,
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                    modifier = Modifier.background(pal.card, CircleShape),
+                )
+                Spacer(Modifier.width(4.dp))
+                Box(Modifier.weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text("Message Claude…", style = PebbleType.body.copy(fontSize = 15.sp), color = pal.muted)
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        textStyle = PebbleType.body.copy(fontSize = 15.sp, color = pal.ink),
+                        cursorBrush = SolidColor(pal.accent),
+                        maxLines = 6,
+                        keyboardOptions =
+                            KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Default,
+                            ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            PebbleRoundButton(
+                icon = if (streaming) PebblifyIcons.Stop else PebblifyIcons.ArrowUp,
+                description = if (streaming) "Stop" else "Send",
+                onClick = if (streaming) onStop else onSend,
+                filled = true,
+                enabled = streaming || value.isNotBlank(),
+                size = 48.dp,
+                iconSize = 22.dp,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PebblePill(text = modelLabel, onClick = onPickModel, icon = PebblifyIcons.Chevron)
+            if (canToggleIncognito) {
+                PebblePill(
+                    text = if (incognito) "Incognito on" else "Incognito",
+                    selected = incognito,
+                    onClick = onToggleIncognito,
+                    icon = if (incognito) PebblifyIcons.Hidden else PebblifyIcons.Eye,
+                )
+            }
+        }
+    }
+}

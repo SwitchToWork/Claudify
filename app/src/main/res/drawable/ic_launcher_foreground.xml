@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A four-point sparkle, the Claude mark rendered in Pebble's flat style. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 C56.6,43.4 64.6,51.4 80,54 C64.6,56.6 56.6,64.6 54,80 C51.4,64.6 43.4,56.6 28,54 C43.4,51.4 51.4,43.4 54,28 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,24 C75,30.6 78.4,34 85,35 C78.4,36 75,39.4 74,46 C73,39.4 69.6,36 63,35 C69.6,34 73,30.6 74,24 Z" />
+</vector>

@@ -1,0 +1,61 @@
+name: Build APK
+
+# Builds an installable debug APK on every push to main and on demand.
+# The APK is attached to the run as the Claudify-debug-apk artifact.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Assemble debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # The compile errors are the point when this fails, so the whole log is printed.
+      - name: Assemble debug
+        run: ./gradlew :app:assembleDebug --stacktrace --console=plain
+
+      - name: Collect APK
+        if: success()
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Claudify-debug.apk
+          ls -la dist
+          sha256sum dist/Claudify-debug.apk
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Claudify-debug-apk
+          path: dist/Claudify-debug.apk
+          if-no-files-found: error
+          retention-days: 30

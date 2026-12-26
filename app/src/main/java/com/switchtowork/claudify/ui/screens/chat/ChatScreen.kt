@@ -276,7 +276,7 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
             Modifier.size(64.dp).clip(CircleShape).background(pal.soft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(PebblifyIcons.Sparkle, null, tint = pal.accent, modifier = Modifier.size(30.dp))
+            Icon(PebblifyIcons.AutoAwesome, null, tint = pal.accent, modifier = Modifier.size(30.dp))
         }
         Spacer(Modifier.height(18.dp))
         Text("What can I help with?", style = PebbleType.sheetTitle, color = pal.ink)
@@ -341,7 +341,7 @@ private fun MessageItem(
                 .background(pal.soft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(PebblifyIcons.Sparkle, null, tint = pal.accent, modifier = Modifier.size(16.dp))
+            Icon(PebblifyIcons.AutoAwesome, null, tint = pal.accent, modifier = Modifier.size(16.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -395,7 +395,7 @@ private fun ThinkingBlock(text: String) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(PebblifyIcons.Sparkle, null, tint = pal.muted, modifier = Modifier.size(16.dp))
+            Icon(PebblifyIcons.AutoAwesome, null, tint = pal.muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("Thinking", style = PebbleType.label, color = pal.muted, modifier = Modifier.weight(1f))
             Icon(

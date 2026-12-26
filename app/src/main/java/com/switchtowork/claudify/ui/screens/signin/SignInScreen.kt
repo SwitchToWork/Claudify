@@ -69,7 +69,7 @@ fun SignInScreen(onDone: () -> Unit) {
                 Modifier.size(64.dp).clip(CircleShape).background(pal.soft),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(PebblifyIcons.Sparkle, null, tint = pal.accent, modifier = Modifier.size(30.dp))
+                Icon(PebblifyIcons.AutoAwesome, null, tint = pal.accent, modifier = Modifier.size(30.dp))
             }
             Spacer(Modifier.height(16.dp))
             Text("Claudify", style = PebbleType.title, color = pal.ink)

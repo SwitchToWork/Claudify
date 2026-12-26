@@ -78,7 +78,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
             PebbleTopBar(title = "Settings", eyebrow = "Claudify")
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = PebbleDim.gutter, bottom = 20.dp),
+                contentPadding = PaddingValues(start = PebbleDim.gutter, end = PebbleDim.gutter, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 item {
@@ -166,7 +166,7 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
                         PebbleNavRow(
                             title = "Default model",
                             subtitle = ModelCatalog.labelFor(settings.defaultModel),
-                            icon = PebblifyIcons.Sparkle,
+                            icon = PebblifyIcons.AutoAwesome,
                             chevron = true,
                             onClick = { showModel = true },
                         )

@@ -212,7 +212,7 @@ fun ProjectScreen(
                                     project.description,
                                     style = PebbleType.body,
                                     color = pebble.muted,
-                                    modifier = Modifier.padding(horizontal = 4.dp, bottom = 8.dp),
+                                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
                                 )
                             }
                         }

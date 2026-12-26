@@ -160,7 +160,7 @@ fun ChatsScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, top = 10.dp, bottom = 8.dp),
+                        contentPadding = PaddingValues(start = PebbleDim.gutter, end = PebbleDim.gutter, top = 10.dp, bottom = 8.dp),
                     ) {
                         sections.forEach { (bucket, chats) ->
                             item(key = "h-$bucket") { PebbleSectionLabel(bucket) }

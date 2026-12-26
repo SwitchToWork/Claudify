@@ -2,6 +2,7 @@ package com.switchtowork.claudify.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** A row in the chat list. Mirrors the fields claude.ai's chat_conversations endpoints return. */
@@ -38,6 +39,9 @@ data class RawMessage(
     val text: String = "",
     val content: List<RawBlock>? = null,
     @SerialName("created_at") val createdAt: String? = null,
+    /** The message's file records: uploads, produced files and file_deliveries. Kept raw; parsed in the repository. */
+    val files: JsonElement? = null,
+    @SerialName("file_deliveries") val fileDeliveries: JsonElement? = null,
 )
 
 @Serializable
@@ -47,6 +51,20 @@ data class RawBlock(
     val thinking: String? = null,
     val name: String? = null,
     val input: JsonObject? = null,
+    /** tool_result content: a string or an array of blocks that may carry file_uuid references. */
+    val content: JsonElement? = null,
+)
+
+/** A file a message refers to, downloadable from claude.ai. */
+@Serializable
+data class ChatFile(
+    val fileUuid: String,
+    val name: String = "file",
+    val mime: String? = null,
+    val sizeBytes: Long? = null,
+    /** Sandbox path of a blob file — the wiggle download endpoint needs this, not the name. */
+    val path: String? = null,
+    val kind: String? = null,
 )
 
 /** A message as the app draws it. Serializable so API-key chats can be stored on the device. */
@@ -57,6 +75,8 @@ data class ChatMessage(
     val role: String = "assistant",
     val blocks: List<MessageBlock> = emptyList(),
     val createdAt: String? = null,
+    /** Files the message carries: produced files, deliveries and tool-result images. */
+    val files: List<ChatFile> = emptyList(),
 ) {
     val isHuman: Boolean get() = role == "human"
 }
@@ -89,16 +109,23 @@ sealed interface MessageBlock {
     data class Image(val name: String, val mime: String, val base64: String) : MessageBlock
 }
 
-/** A file the user attached to a message. Text is sent inline; images are uploaded first. */
+/**
+ * A file the user attached to a message.
+ *
+ * Text files travel inline in the completion's `attachments` array; everything else — images, PDFs,
+ * zips, docs — is uploaded to claude.ai and sent by file_uuid in `files`, which is the only channel
+ * that puts the real bytes in Claude's sandbox.
+ */
 data class PendingAttachment(
     val name: String,
     val mime: String,
     val size: Int,
     val text: String? = null,
     val base64: String? = null,
-    val fileUuid: String? = null,
 ) {
     val isImage: Boolean get() = mime.startsWith("image/")
+    val isText: Boolean get() = text != null
+    val isPdf: Boolean get() = mime == "application/pdf"
 }
 
 @Serializable
@@ -148,6 +175,7 @@ data class ApiTurn(
     val role: String,
     val text: String,
     val images: List<ApiImage> = emptyList(),
+    val documents: List<ApiImage> = emptyList(),
 )
 
 data class ApiImage(val mime: String, val base64: String)

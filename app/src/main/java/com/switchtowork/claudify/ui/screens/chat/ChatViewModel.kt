@@ -1,5 +1,6 @@
 package com.switchtowork.claudify.ui.screens.chat
 
+import android.content.Context
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.switchtowork.claudify.data.model.ApiImage
 import com.switchtowork.claudify.data.model.ApiTurn
 import com.switchtowork.claudify.data.model.ArtifactStore
+import com.switchtowork.claudify.data.model.ChatFile
 import com.switchtowork.claudify.data.model.ChatMessage
 import com.switchtowork.claudify.data.model.MessageBlock
 import com.switchtowork.claudify.data.model.PendingAttachment
@@ -18,11 +20,14 @@ import com.switchtowork.claudify.data.remote.TextAttachment
 import com.switchtowork.claudify.data.repo.ChatRepository
 import com.switchtowork.claudify.data.repo.parseArtifactInput
 import com.switchtowork.claudify.data.settings.SettingsStore
+import com.switchtowork.claudify.ui.components.saveToDownloads
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
@@ -38,6 +43,11 @@ data class ChatUiState(
     val isStarred: Boolean = false,
     val projectUuid: String? = null,
     val attachments: List<PendingAttachment> = emptyList(),
+    /** File uuids whose download is running, and those already saved to Downloads. */
+    val downloading: Set<String> = emptySet(),
+    val downloaded: Set<String> = emptySet(),
+    /** A one-line message about a download, shown above the composer. */
+    val notice: String? = null,
 )
 
 class ChatViewModel(
@@ -110,6 +120,17 @@ class ChatViewModel(
         val prompt = text.trim()
         if (prompt.isEmpty() || state.streaming) return
         val pending = state.attachments
+        if (!repo.isWeb) {
+            // The Messages API takes text, images and PDFs; a zip has nowhere to go there.
+            val unsupported = pending.firstOrNull { !it.isText && !it.isImage && !it.isPdf }
+            if (unsupported != null) {
+                state =
+                    state.copy(
+                        error = "The API key sign-in can't send ${unsupported.name}. Sign in with claude.ai to attach any file type.",
+                    )
+                return
+            }
+        }
         val humanUuid = UUID.randomUUID().toString()
         val assistantUuid = UUID.randomUUID().toString()
         val userBlocks =
@@ -128,6 +149,7 @@ class ChatViewModel(
                 streaming = true,
                 error = null,
                 attachments = emptyList(),
+                notice = null,
             )
         sendJob = viewModelScope.launch { runStream(prompt, pending, assistantUuid) }
     }
@@ -194,6 +216,43 @@ class ChatViewModel(
         }
     }
 
+    /** Saves a file a reply refers to into the phone's Downloads folder. */
+    fun downloadFile(context: Context, file: ChatFile) {
+        if (state.downloading.contains(file.fileUuid)) return
+        state = state.copy(downloading = state.downloading + file.fileUuid, notice = null)
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            runCatching {
+                val bytes = repo.downloadFile(conversationUuid, file)
+                withContext(Dispatchers.IO) {
+                    saveToDownloads(appContext, file.name, file.mime ?: "application/octet-stream", bytes)
+                }
+            }.onSuccess { where ->
+                state =
+                    state.copy(
+                        downloading = state.downloading - file.fileUuid,
+                        downloaded = state.downloaded + file.fileUuid,
+                        notice = "Saved to $where",
+                    )
+            }.onFailure { e ->
+                state =
+                    state.copy(
+                        downloading = state.downloading - file.fileUuid,
+                        notice = e.message ?: "Could not download ${file.name}.",
+                    )
+            }
+        }
+    }
+
+    fun dismissNotice() {
+        state = state.copy(notice = null)
+    }
+
+    /** Shows a one-line message above the composer (a file that could not be read, for instance). */
+    fun note(text: String) {
+        state = state.copy(notice = text)
+    }
+
     private fun updateAssistant(assistantUuid: String, blocks: List<MessageBlock>) {
         state =
             state.copy(
@@ -218,10 +277,11 @@ class ChatViewModel(
                     val fileUuids = mutableListOf<String>()
                     val textAttachments = mutableListOf<TextAttachment>()
                     pending.forEach { a ->
-                        if (a.isImage && a.base64 != null) {
-                            fileUuids += repo.uploadImage(a.name, a.mime, Base64.decode(a.base64, Base64.DEFAULT))
-                        } else if (a.text != null) {
+                        if (a.text != null) {
                             textAttachments += TextAttachment(a.name, a.mime, a.size, a.text)
+                        } else if (a.base64 != null) {
+                            // Images, PDFs, zips: the real bytes go up, and the completion references the file_uuid.
+                            fileUuids += repo.uploadFile(a.name, a.mime, Base64.decode(a.base64, Base64.DEFAULT))
                         }
                     }
                     repo.streamWeb(uuid, prompt, state.model, leafUuid, textAttachments, fileUuids)
@@ -237,11 +297,15 @@ class ChatViewModel(
                             val images =
                                 pending.filter { it.isImage && it.base64 != null }
                                     .map { ApiImage(it.mime, it.base64 ?: "") }
+                            val documents =
+                                pending.filter { it.isPdf && it.base64 != null }
+                                    .map { ApiImage(it.mime, it.base64 ?: "") }
                             add(
                                 ApiTurn(
                                     role = "user",
                                     text = if (extra.isBlank()) prompt else "$extra\n\n$prompt",
                                     images = images,
+                                    documents = documents,
                                 ),
                             )
                         }

@@ -2,6 +2,7 @@ package com.switchtowork.claudify.data.repo
 
 import com.switchtowork.claudify.data.model.ApiTurn
 import com.switchtowork.claudify.data.model.ArtifactStore
+import com.switchtowork.claudify.data.model.ChatFile
 import com.switchtowork.claudify.data.model.ChatMessage
 import com.switchtowork.claudify.data.model.ConversationDetail
 import com.switchtowork.claudify.data.model.ConversationSummary
@@ -19,7 +20,11 @@ import com.switchtowork.claudify.data.remote.str
 import com.switchtowork.claudify.data.settings.AuthMode
 import com.switchtowork.claudify.data.settings.SettingsStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.util.UUID
 
 /** A conversation ready to be drawn: its name, its model and its messages as app blocks. */
@@ -99,10 +104,19 @@ class ChatRepository(
         if (isWeb) web.deleteConversation(uuid) else local.delete(uuid)
     }
 
-    /** Uploads an image to claude.ai and returns the file_uuid to put in the completion body. */
-    suspend fun uploadImage(name: String, mime: String, bytes: ByteArray): String {
-        if (!isWeb) throw ClaudeException("Images are sent inline with the API key sign-in.")
+    /**
+     * Uploads a file's bytes to claude.ai and returns the file_uuid the completion body takes in
+     * its `files` array. Images, PDFs and zips all go this way.
+     */
+    suspend fun uploadFile(name: String, mime: String, bytes: ByteArray): String {
+        if (!isWeb) throw ClaudeException("With the API key sign-in, files are sent inline instead.")
         return web.uploadFile(name, mime, bytes)
+    }
+
+    /** Fetches a file a message refers to, from claude.ai. API-key chats carry no downloadable files. */
+    suspend fun downloadFile(conversationUuid: String?, file: ChatFile): ByteArray {
+        if (!isWeb) throw ClaudeException("Files from an API-key chat are not downloadable here.")
+        return web.downloadFile(conversationUuid, file.fileUuid, file.path, file.kind)
     }
 
     fun streamWeb(
@@ -177,12 +191,66 @@ private fun RawMessage.toChatMessage(): ChatMessage {
         content?.forEach { raw -> raw.toBlock()?.let { add(it) } }
         if (isEmpty() && text.isNotBlank()) add(MessageBlock.Text(text))
     }
+    // Files the message carries: uploads and produced files, deliveries, and tool-result images.
+    val files = buildList {
+        addAll(parseFileRefs(files))
+        addAll(parseFileRefs(fileDeliveries))
+        content?.forEach { raw ->
+            if (raw.type == "tool_result") addAll(collectFileRefs(raw.content))
+        }
+    }.filter { it.fileUuid.isNotBlank() }.distinctBy { it.fileUuid }
     return ChatMessage(
         uuid = uuid,
         role = if (sender == "human") "human" else "assistant",
         blocks = blocks,
         createdAt = createdAt,
+        files = files,
     )
+}
+
+/** A file record (or array of them) as claude.ai writes it on a message. */
+private fun parseFileRefs(element: JsonElement?): List<ChatFile> {
+    val items =
+        when (element) {
+            is JsonArray -> element.mapNotNull { it as? JsonObject }
+            is JsonObject -> listOf(element)
+            else -> emptyList()
+        }
+    return items.mapNotNull { it.toChatFile() }
+}
+
+private fun JsonObject.toChatFile(): ChatFile? {
+    val uuid = str("file_uuid") ?: str("uuid") ?: return null
+    return ChatFile(
+        fileUuid = uuid,
+        name = str("file_name") ?: str("name") ?: "file",
+        mime = str("file_type") ?: str("mime_type"),
+        sizeBytes = (this["size_bytes"] as? JsonPrimitive)?.longOrNull
+            ?: (this["file_size"] as? JsonPrimitive)?.longOrNull,
+        path = str("path"),
+        kind = str("file_kind"),
+    )
+}
+
+/** Walks a tool_result's content for anything that carries a file_uuid (images, attachments). */
+private fun collectFileRefs(element: JsonElement?): List<ChatFile> {
+    val out = mutableListOf<ChatFile>()
+    fun walk(node: JsonElement?) {
+        when (node) {
+            is JsonObject -> {
+                val file = node.toChatFile()
+                if (file != null) {
+                    out += file
+                    return
+                }
+                node.values.forEach { walk(it) }
+            }
+            is JsonArray -> node.forEach { walk(it) }
+            else -> Unit
+        }
+    }
+    walk(element)
+    return out
 }
 
 private fun RawBlock.toBlock(): MessageBlock? =

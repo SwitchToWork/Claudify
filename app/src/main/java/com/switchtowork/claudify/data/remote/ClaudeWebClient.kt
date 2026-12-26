@@ -31,6 +31,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.TimeZone
 import java.util.UUID
 
@@ -201,9 +202,12 @@ class ClaudeWebClient(
                                         thinking = b.str("thinking"),
                                         name = b.str("name"),
                                         input = b["input"] as? JsonObject,
+                                        content = b["content"],
                                     )
                                 },
                             createdAt = m.str("created_at"),
+                            files = m["files"],
+                            fileDeliveries = m["file_deliveries"],
                         )
                     },
             )
@@ -387,6 +391,62 @@ class ClaudeWebClient(
             val obj = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
             obj?.str("file_uuid") ?: obj?.str("uuid")
                 ?: throw ClaudeException("The upload did not return a file id.")
+        }
+
+    // ── Files ───────────────────────────────────────────────────────────────
+
+    private fun getBytes(request: Request): ByteArray {
+        try {
+            http.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) throw ClaudeException(httpError(resp.code, resp.body?.string().orEmpty()))
+                return resp.body?.bytes() ?: ByteArray(0)
+            }
+        } catch (e: IOException) {
+            throw ClaudeException("Could not reach claude.ai to download the file. Check your connection and try again.")
+        }
+    }
+
+    /**
+     * Fetches a file a message refers to.
+     *
+     * Ordinary files (images, PDFs, file_deliveries) come from /files/{uuid}/contents. A
+     * file_kind "blob" file lives in the conversation's sandbox and is only served by the wiggle
+     * download-file endpoint, which needs the file record's own path — never one built from the
+     * display name.
+     */
+    suspend fun downloadFile(
+        conversationUuid: String?,
+        fileUuid: String,
+        path: String? = null,
+        kind: String? = null,
+    ): ByteArray =
+        withContext(Dispatchers.IO) {
+            val wiggleUrl =
+                if (!path.isNullOrBlank() && !conversationUuid.isNullOrBlank()) {
+                    "$BASE/organizations/${org()}/conversations/$conversationUuid/wiggle/download-file" +
+                        "?path=${URLEncoder.encode(path, "UTF-8").replace("+", "%20")}"
+                } else {
+                    null
+                }
+            if (kind == "blob" && wiggleUrl != null) {
+                return@withContext getBytes(Request.Builder().url(wiggleUrl).claude(accept = "*/*").get().build())
+            }
+            try {
+                getBytes(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/files/$fileUuid/contents")
+                        .claude(accept = "*/*")
+                        .get()
+                        .build(),
+                )
+            } catch (e: ClaudeException) {
+                // Older blob records only answer the sandbox endpoint; try it before giving up.
+                if (wiggleUrl != null) {
+                    getBytes(Request.Builder().url(wiggleUrl).claude(accept = "*/*").get().build())
+                } else {
+                    throw e
+                }
+            }
         }
 
     // ── Projects ────────────────────────────────────────────────────────────

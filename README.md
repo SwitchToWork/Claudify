@@ -27,8 +27,11 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Thinking** — Claude's reasoning shows as a collapsible "Thinking" panel.
 - **Artifacts** — when a reply produces one, it appears as a card. Open it for a live preview of web
   pages and SVG in a sandboxed WebView, or the source with one-tap copy.
-- **Attachments** — images are uploaded to claude.ai and sent with the message; text and code files
-  are sent inline.
+- **Attachments** — any file type: text and code files are sent inline, while images, PDFs, zips and
+  other binaries are uploaded to claude.ai and sent by `file_uuid` so Claude gets the real bytes.
+  Pick several files at once; files up to 25 MB each.
+- **Downloads** — files Claude produces (produced files, deliveries, tool-result images) appear as
+  file cards under the reply and save to `Downloads/Claudify`; artifacts have a Download button too.
 - **Projects** — list, create, rename, delete; edit project instructions; add and remove knowledge
   documents; see and start the chats that belong to a project. (claude.ai sign-in only.)
 - **Incognito chats** — start a chat that is deleted from your Claude account when you leave it.
@@ -72,7 +75,7 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 
 | Layer | What it does |
 |---|---|
-| `data/remote/ClaudeWebClient.kt` | claude.ai's private API: organizations, `chat_conversations_v2`, conversation detail (`rendering_mode=messages`), `completion` (SSE), upload, projects, project docs. |
+| `data/remote/ClaudeWebClient.kt` | claude.ai's private API: organizations, `chat_conversations_v2`, conversation detail (`rendering_mode=messages`), `completion` (SSE), `upload`, file downloads (`/files/{uuid}/contents` and the sandbox's `wiggle/download-file`), projects, project docs. |
 | `data/remote/AnthropicClient.kt` | Official Messages API with `x-api-key`: `/v1/models`, `/v1/messages` (SSE). |
 | `data/remote/Sse.kt` | One SSE event parser for both streams (`content_block_start/delta/stop`, `message_start/stop`, `error`). |
 | `data/repo/ChatRepository.kt` | Picks the back end from the sign-in; maps claude.ai message blocks to app blocks and extracts artifacts. |

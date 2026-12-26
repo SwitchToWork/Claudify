@@ -132,6 +132,21 @@ class AnthropicClient(
                                                         },
                                                     )
                                                 }
+                                                turn.documents.forEach { document ->
+                                                    add(
+                                                        buildJsonObject {
+                                                            put("type", "document")
+                                                            put(
+                                                                "source",
+                                                                buildJsonObject {
+                                                                    put("type", "base64")
+                                                                    put("media_type", document.mime)
+                                                                    put("data", document.base64)
+                                                                },
+                                                            )
+                                                        },
+                                                    )
+                                                }
                                                 add(
                                                     buildJsonObject {
                                                         put("type", "text")

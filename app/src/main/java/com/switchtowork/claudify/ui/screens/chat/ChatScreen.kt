@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.switchtowork.claudify.data.model.ArtifactPreview
 import com.switchtowork.claudify.data.model.ArtifactStore
+import com.switchtowork.claudify.data.model.ChatFile
 import com.switchtowork.claudify.data.model.ChatMessage
 import com.switchtowork.claudify.data.model.MessageBlock
 import com.switchtowork.claudify.data.model.ModelCatalog
@@ -67,6 +68,7 @@ import com.switchtowork.claudify.ui.components.ModelPickerSheet
 import com.switchtowork.claudify.ui.components.PebbleActionSheet
 import com.switchtowork.claudify.ui.components.SheetAction
 import com.switchtowork.claudify.ui.components.TextInputDialog
+import com.switchtowork.claudify.ui.components.MAX_ATTACHMENT_BYTES
 import com.switchtowork.claudify.ui.components.readAttachment
 import com.switchtowork.claudify.ui.pebble.PebbleBadge
 import com.switchtowork.claudify.ui.pebble.PebbleDim
@@ -99,9 +101,14 @@ fun ChatScreen(
     val listState = rememberLazyListState()
 
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                readAttachment(context, uri)?.let { vm.addAttachment(it) }
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            var failed = 0
+            uris.forEach { uri ->
+                val attachment = readAttachment(context, uri)
+                if (attachment != null) vm.addAttachment(attachment) else failed++
+            }
+            if (failed > 0) {
+                vm.note("$failed file(s) could not be read — files must be under ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB.")
             }
         }
 
@@ -153,6 +160,9 @@ fun ChatScreen(
                                     message = message,
                                     streaming = state.streaming,
                                     onOpenArtifact = onOpenArtifact,
+                                    downloading = state.downloading,
+                                    downloaded = state.downloaded,
+                                    onDownload = { file -> vm.downloadFile(context, file) },
                                 )
                             }
                             if (state.error != null) {
@@ -172,6 +182,24 @@ fun ChatScreen(
                             item { Spacer(Modifier.height(8.dp)) }
                         }
                     }
+                }
+            }
+
+            state.notice?.let { notice ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PebbleDim.gutter)
+                        .padding(bottom = 4.dp)
+                        .clip(RoundedCornerShape(PebbleDim.pill))
+                        .background(pal.panel)
+                        .clickable { vm.dismissNotice() }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(PebblifyIcons.Info, null, tint = pal.muted, modifier = Modifier.size(16.dp))
+                    Text(notice, style = PebbleType.caption, color = pal.ink, maxLines = 2)
                 }
             }
 
@@ -306,6 +334,9 @@ private fun MessageItem(
     message: ChatMessage,
     streaming: Boolean,
     onOpenArtifact: (String) -> Unit,
+    downloading: Set<String>,
+    downloaded: Set<String>,
+    onDownload: (ChatFile) -> Unit,
 ) {
     val pal = pebble
     if (message.isHuman) {
@@ -355,7 +386,71 @@ private fun MessageItem(
             message.blocks.forEach { block ->
                 BlockView(block, onOpenArtifact)
             }
+            // Files the reply produced or delivered, each one tap away from the Downloads folder.
+            message.files.forEach { file ->
+                FileCard(
+                    file = file,
+                    downloading = downloading.contains(file.fileUuid),
+                    downloaded = downloaded.contains(file.fileUuid),
+                    onDownload = { onDownload(file) },
+                )
+            }
         }
+    }
+}
+
+/** A file card: name, size, and a download button that saves it to Downloads. */
+@Composable
+private fun FileCard(
+    file: ChatFile,
+    downloading: Boolean,
+    downloaded: Boolean,
+    onDownload: () -> Unit,
+) {
+    val pal = pebble
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PebbleDim.panel))
+            .background(pal.panel)
+            .clickable(enabled = !downloading, onClick = onDownload)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(pal.soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(PebblifyIcons.Download, null, tint = pal.accentDeep, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(file.name, style = PebbleType.row, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text =
+                    listOfNotNull(
+                        file.mime?.substringAfterLast('/')?.uppercase()?.takeIf { it.isNotBlank() },
+                        formatBytes(file.sizeBytes).takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { "File" },
+                style = PebbleType.caption,
+                color = pal.muted,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            downloading -> Text("Saving…", style = PebbleType.label, color = pal.muted)
+            downloaded -> Icon(PebblifyIcons.CheckCircle, "Downloaded", tint = pal.accent, modifier = Modifier.size(22.dp))
+            else -> PebbleBadge("Download", icon = PebblifyIcons.Download, tone = PebbleTone.Accent)
+        }
+    }
+}
+
+private fun formatBytes(size: Long?): String {
+    if (size == null || size <= 0) return ""
+    return when {
+        size < 1024 -> "$size B"
+        size < 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f KB", size / 1024.0)
+        else -> String.format(java.util.Locale.US, "%.1f MB", size / (1024.0 * 1024.0))
     }
 }
 

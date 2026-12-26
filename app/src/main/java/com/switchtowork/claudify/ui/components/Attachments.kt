@@ -13,9 +13,16 @@ private val textExtensions =
         "xml", "html", "htm", "css", "yml", "yaml", "log", "ini", "toml", "sh", "sql", "c", "cpp", "h",
     )
 
+/** Anything larger is refused before it is read into memory. */
+const val MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+
 /**
- * Reads a picked document into something the completion body can carry: images as base64 (uploaded
- * first), text files inline. Anything else is described in words so Claude still knows it exists.
+ * Reads a picked document into something the completion body can carry.
+ *
+ * Text files go inline (claude.ai's `attachments` channel). Everything else — images, PDFs, zips,
+ * docs — is kept as raw bytes so it can be uploaded to claude.ai and sent by file_uuid, which is
+ * the only way the real file reaches Claude's sandbox. Sending a binary as text is what made a
+ * zip arrive "attached but not there".
  */
 fun readAttachment(context: Context, uri: Uri): PendingAttachment? =
     runCatching {
@@ -23,29 +30,22 @@ fun readAttachment(context: Context, uri: Uri): PendingAttachment? =
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         val name = displayName(resolver, uri)
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > MAX_ATTACHMENT_BYTES) return null
         val extension = name.substringAfterLast('.', "").lowercase()
-        when {
-            mime.startsWith("image/") ->
-                PendingAttachment(
-                    name = name,
-                    mime = mime,
-                    size = bytes.size,
-                    base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                )
-            mime.startsWith("text/") || extension in textExtensions ->
-                PendingAttachment(
-                    name = name,
-                    mime = if (mime.startsWith("text/")) mime else "text/plain",
-                    size = bytes.size,
-                    text = bytes.toString(Charsets.UTF_8).take(MAX_TEXT),
-                )
-            else ->
-                PendingAttachment(
-                    name = name,
-                    mime = mime,
-                    size = bytes.size,
-                    text = "(binary file, ${bytes.size} bytes — its contents are not text)",
-                )
+        if (mime.startsWith("text/") || extension in textExtensions) {
+            PendingAttachment(
+                name = name,
+                mime = if (mime.startsWith("text/")) mime else "text/plain",
+                size = bytes.size,
+                text = bytes.toString(Charsets.UTF_8).take(MAX_TEXT),
+            )
+        } else {
+            PendingAttachment(
+                name = name,
+                mime = mime,
+                size = bytes.size,
+                base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+            )
         }
     }.getOrNull()
 

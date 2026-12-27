@@ -1,5 +1,7 @@
 package com.switchtowork.claudify.ui.screens.projects
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,12 +21,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.switchtowork.claudify.data.model.ConversationSummary
 import com.switchtowork.claudify.data.model.Project
 import com.switchtowork.claudify.data.model.ProjectDoc
+import com.switchtowork.claudify.data.model.ProjectFile
 import com.switchtowork.claudify.data.repo.ChatRepository
 import com.switchtowork.claudify.data.repo.ProjectsRepository
 import com.switchtowork.claudify.ui.components.ConfirmDialog
@@ -33,6 +37,7 @@ import com.switchtowork.claudify.ui.components.PebbleActionSheet
 import com.switchtowork.claudify.ui.components.RowIconButton
 import com.switchtowork.claudify.ui.components.SheetAction
 import com.switchtowork.claudify.ui.components.TextInputDialog
+import com.switchtowork.claudify.ui.components.readPickedFile
 import com.switchtowork.claudify.ui.components.relativeTime
 import com.switchtowork.claudify.ui.graphViewModel
 import com.switchtowork.claudify.ui.pebble.PebbleCard
@@ -53,6 +58,9 @@ data class ProjectUiState(
     val loading: Boolean = true,
     val project: Project? = null,
     val docs: List<ProjectDoc> = emptyList(),
+    /** Uploaded knowledge files (PDFs, images) — a separate list from the text docs. */
+    val files: List<ProjectFile> = emptyList(),
+    val uploading: Boolean = false,
     val chats: List<ConversationSummary> = emptyList(),
     val error: String? = null,
 )
@@ -75,10 +83,18 @@ class ProjectViewModel(
             runCatching {
                 val project = projects.get(uuid)
                 val docs = projects.docs(uuid)
+                val files = runCatching { projects.files(uuid) }.getOrDefault(emptyList())
                 val chatList = chats.listConversations(limit = 50, projectUuid = uuid)
-                Triple(project, docs, chatList)
-            }.onSuccess { (project, docs, chatList) ->
-                state = state.copy(loading = false, project = project, docs = docs, chats = chatList)
+                Loaded(project, docs, files, chatList)
+            }.onSuccess { loaded ->
+                state =
+                    state.copy(
+                        loading = false,
+                        project = loaded.project,
+                        docs = loaded.docs,
+                        files = loaded.files,
+                        chats = loaded.chats,
+                    )
             }.onFailure { e ->
                 state = state.copy(loading = false, error = e.message ?: "Could not load this project.")
             }
@@ -123,6 +139,31 @@ class ProjectViewModel(
         }
     }
 
+    /** Uploads a PDF or image into the project's knowledge, then refreshes the files list. */
+    fun uploadFile(name: String, mime: String, bytes: ByteArray) {
+        if (state.uploading) return
+        state = state.copy(uploading = true, error = null)
+        viewModelScope.launch {
+            runCatching {
+                projects.uploadFile(uuid, name, mime, bytes)
+                projects.files(uuid)
+            }.onSuccess { files -> state = state.copy(uploading = false, files = files) }
+                .onFailure { e ->
+                    state = state.copy(uploading = false, error = e.message ?: "Could not upload ${name}.")
+                }
+        }
+    }
+
+    fun deleteFile(fileUuid: String) {
+        viewModelScope.launch {
+            runCatching {
+                projects.deleteFile(uuid, fileUuid)
+                projects.files(uuid)
+            }.onSuccess { files -> state = state.copy(files = files) }
+                .onFailure { e -> state = state.copy(error = e.message ?: "Could not remove that file.") }
+        }
+    }
+
     fun deleteProject(onDone: () -> Unit) {
         viewModelScope.launch {
             runCatching { projects.delete(uuid) }
@@ -158,7 +199,18 @@ fun ProjectScreen(
     var addDocStep by remember { mutableStateOf(0) }
     var docName by remember { mutableStateOf("") }
     var docToDelete by remember { mutableStateOf<ProjectDoc?>(null) }
+    var fileToDelete by remember { mutableStateOf<ProjectFile?>(null) }
     var showDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    val filePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            uris.forEach { uri ->
+                readPickedFile(context, uri)?.let { picked ->
+                    vm.uploadFile(picked.name, picked.mime, picked.bytes)
+                }
+            }
+        }
 
     PebblePage {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -235,16 +287,21 @@ fun ProjectScreen(
                         }
 
                         item {
-                            Row(Modifier.padding(top = 14.dp)) {
+                            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text("Knowledge", style = PebbleType.section, color = pebble.muted, modifier = Modifier.weight(1f))
+                                PebblePill(
+                                    text = if (state.uploading) "Uploading…" else "Upload file",
+                                    onClick = { if (!state.uploading) filePicker.launch(arrayOf("*/*")) },
+                                    icon = PebblifyIcons.AttachFile,
+                                )
                                 PebblePill(text = "Add text", onClick = { showAddDoc = true }, icon = PebblifyIcons.Add)
                             }
                         }
                         item {
-                            if (state.docs.isEmpty()) {
+                            if (state.docs.isEmpty() && state.files.isEmpty()) {
                                 PebbleCard {
                                     Text(
-                                        "Nothing here yet. Add a document and every chat in this project can use it.",
+                                        "Nothing here yet. Upload a PDF or image, or add text, and every chat in this project can use it.",
                                         style = PebbleType.body,
                                         color = pebble.muted,
                                         modifier = Modifier.padding(PebbleDim.cardPad),
@@ -263,6 +320,21 @@ fun ProjectScreen(
                                                     icon = PebblifyIcons.Trash,
                                                     description = "Remove document",
                                                     onClick = { docToDelete = doc },
+                                                )
+                                            },
+                                        )
+                                    }
+                                    state.files.forEachIndexed { index, file ->
+                                        if (index > 0 || state.docs.isNotEmpty()) PebbleDivider(startInset = PebbleDim.cardPad)
+                                        PebbleNavRow(
+                                            title = file.fileName.ifBlank { "Untitled file" },
+                                            subtitle = fileSubtitle(file),
+                                            icon = if (file.fileKind == "image") PebblifyIcons.Image else PebblifyIcons.AttachFile,
+                                            trailing = {
+                                                RowIconButton(
+                                                    icon = PebblifyIcons.Trash,
+                                                    description = "Remove file",
+                                                    onClick = { fileToDelete = file },
                                                 )
                                             },
                                         )
@@ -388,6 +460,17 @@ fun ProjectScreen(
         }
     }
 
+    fileToDelete?.let { file ->
+        ConfirmDialog(
+            title = "Remove this file?",
+            message = "“${file.fileName.ifBlank { "Untitled file" }}” will be removed from this project's knowledge.",
+            confirmLabel = "Remove",
+            danger = true,
+            onConfirm = { vm.deleteFile(file.id) },
+            onDismiss = { fileToDelete = null },
+        )
+    }
+
     docToDelete?.let { doc ->
         ConfirmDialog(
             title = "Remove this document?",
@@ -410,3 +493,32 @@ fun ProjectScreen(
         )
     }
 }
+
+private fun fileSubtitle(file: ProjectFile): String =
+    listOfNotNull(
+        (file.fileKind ?: file.mimeFromName()).replaceFirstChar { it.uppercase() }.takeIf { it.isNotBlank() },
+        file.size?.let { size ->
+            when {
+                size < 1024 -> "$size B"
+                size < 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f KB", size / 1024.0)
+                else -> String.format(java.util.Locale.US, "%.1f MB", size / (1024.0 * 1024.0))
+            }
+        },
+    ).joinToString(" · ").ifBlank { "Knowledge file" }
+
+private fun ProjectFile.mimeFromName(): String =
+    when (fileName.substringAfterLast('.', "").lowercase()) {
+        "pdf" -> "PDF"
+        "png" -> "Image"
+        "jpg", "jpeg" -> "Image"
+        "webp", "gif" -> "Image"
+        else -> "File"
+    }
+
+/** What load() fetches in one go. */
+private data class Loaded(
+    val project: Project,
+    val docs: List<ProjectDoc>,
+    val files: List<ProjectFile>,
+    val chats: List<ConversationSummary>,
+)

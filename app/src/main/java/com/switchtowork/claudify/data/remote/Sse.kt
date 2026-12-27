@@ -27,7 +27,7 @@ sealed interface StreamEvent {
     data class Failure(val message: String) : StreamEvent
 }
 
-enum class BlockKind { TEXT, THINKING, TOOL_USE, OTHER }
+enum class BlockKind { TEXT, THINKING, TOOL_USE, TOOL_RESULT, OTHER }
 
 /** A thrown problem worth showing the user as-is. */
 class ClaudeException(message: String) : Exception(message)
@@ -51,6 +51,7 @@ object ClaudeStreamParser {
                         "text" -> BlockKind.TEXT
                         "thinking" -> BlockKind.THINKING
                         "tool_use" -> BlockKind.TOOL_USE
+                        "tool_result" -> BlockKind.TOOL_RESULT
                         else -> BlockKind.OTHER
                     }
                 val name = block?.str("name")

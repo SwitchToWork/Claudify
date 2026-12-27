@@ -32,8 +32,14 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   Pick several files at once; files up to 25 MB each.
 - **Downloads** — files Claude produces (produced files, deliveries, tool-result images) appear as
   file cards under the reply and save to `Downloads/Claudify`; artifacts have a Download button too.
-- **Projects** — list, create, rename, delete; edit project instructions; add and remove knowledge
-  documents; see and start the chats that belong to a project. (claude.ai sign-in only.)
+- **Projects** — list, create, rename, delete; edit project instructions; knowledge as text
+  documents **and uploaded files** (PDF, images — picked from the phone, uploaded to the project,
+  listed and removable); see and start the chats that belong to a project. (claude.ai sign-in only.)
+- **Live activity** — while a reply streams, a live line under the message says what Claude is
+  doing right now: Thinking…, Searching the web…, Running code…, Reading a file…, Building an
+  artifact… — and the tool chips land in the reply as each step finishes.
+- **Voice input** — the mic button opens the phone's speech recogniser and drops the words into the
+  composer.
 - **Incognito chats** — start a chat that is deleted from your Claude account when you leave it.
 - **Model picker** — Sonnet 5.6, Opus 5, Sonnet 5, Opus 4.8, Opus 4.7, Sonnet 4.6, Haiku 4.5
   (cookie mode), or the models your API key can see.
@@ -71,11 +77,35 @@ JDK 17 and the Android SDK (platform 35), then:
 
 The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 
+## Compared with the Claude app
+
+| Claude app feature | Claudify |
+|---|---|
+| Chat, streaming, Markdown, code blocks | Yes |
+| Thinking (extended reasoning) | Yes — collapsible panel |
+| Artifacts with live preview | Yes — HTML/SVG in a WebView, Markdown, code, copy + download |
+| File and photo uploads | Yes — text inline; images, PDFs, zips uploaded as files |
+| Downloads of files Claude produces | Yes — file cards → `Downloads/Claudify` |
+| Projects: instructions, knowledge docs, project chats | Yes |
+| Projects: knowledge **file** upload (PDF, images) | Yes |
+| Projects: memory, project-to-project messages, coordinator chat | No (web-only, beta) |
+| Live activity while Claude works | Yes — thinking / searching / running code / reading a file |
+| Voice input | Yes — via the phone's speech recogniser |
+| Voice mode (spoken replies, hands-free) | No |
+| Incognito chats | Yes |
+| Model picker | Yes |
+| Chat search, star, rename, delete | Yes |
+| Memory, styles, skills, connectors / MCP, interactive apps | No |
+| Android app integrations (messages, calendar, alarms, maps…) | No |
+| Multiple accounts, shared chats, monthly recap, widgets | No |
+| Themes (system / light / dark, pitch black, accents) | Yes — Pebble design system |
+| Sign-in | claude.ai login page in-app, or Anthropic API key |
+
 ## How it works
 
 | Layer | What it does |
 |---|---|
-| `data/remote/ClaudeWebClient.kt` | claude.ai's private API: organizations, `chat_conversations_v2`, conversation detail (`rendering_mode=messages`), `completion` (SSE), `upload`, file downloads (`/files/{uuid}/contents` and the sandbox's `wiggle/download-file`), projects, project docs. |
+| `data/remote/ClaudeWebClient.kt` | claude.ai's private API: organizations, `chat_conversations_v2`, conversation detail (`rendering_mode=messages`), `completion` (SSE), `upload`, file downloads (`/files/{uuid}/contents` and the sandbox's `wiggle/download-file`), projects, project docs, project file uploads (`/projects/{uuid}/upload`, `/files`, `/files/delete_many`). |
 | `data/remote/AnthropicClient.kt` | Official Messages API with `x-api-key`: `/v1/models`, `/v1/messages` (SSE). |
 | `data/remote/Sse.kt` | One SSE event parser for both streams (`content_block_start/delta/stop`, `message_start/stop`, `error`). |
 | `data/repo/ChatRepository.kt` | Picks the back end from the sign-in; maps claude.ai message blocks to app blocks and extracts artifacts. |

@@ -150,10 +150,19 @@ data class ProjectDoc(
 @Serializable
 data class ProjectFile(
     val uuid: String = "",
+    @SerialName("file_uuid") val fileUuid: String? = null,
     @SerialName("file_name") val fileName: String = "",
+    @SerialName("file_kind") val fileKind: String? = null,
     @SerialName("file_type") val fileType: String? = null,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
     @SerialName("file_size") val fileSize: Long? = null,
-)
+    @SerialName("created_at") val createdAt: String? = null,
+) {
+    /** The id every project-file endpoint takes. */
+    val id: String get() = fileUuid ?: uuid
+
+    val size: Long? get() = sizeBytes ?: fileSize
+}
 
 /** What the sign-in check hands back. */
 data class AccountInfo(

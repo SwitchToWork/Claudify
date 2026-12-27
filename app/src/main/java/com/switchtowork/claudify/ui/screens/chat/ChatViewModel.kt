@@ -47,6 +47,8 @@ data class ChatUiState(
     val downloaded: Set<String> = emptySet(),
     /** A one-line message about a download, shown above the composer. */
     val notice: String? = null,
+    /** What Claude is doing right now while a reply streams: "Thinking…", "Searching the web…". */
+    val activity: String? = null,
 )
 
 class ChatViewModel(
@@ -156,7 +158,7 @@ class ChatViewModel(
     fun stop() {
         sendJob?.cancel()
         sendJob = null
-        state = state.copy(streaming = false)
+        state = state.copy(streaming = false, activity = null)
     }
 
     /** Asks again for the last question: drops the last reply and streams a fresh one. */
@@ -252,12 +254,26 @@ class ChatViewModel(
         state = state.copy(notice = text)
     }
 
-    private fun updateAssistant(assistantUuid: String, blocks: List<MessageBlock>) {
+    private fun updateAssistant(assistantUuid: String, blocks: List<MessageBlock>, activity: String? = state.activity) {
         state =
             state.copy(
+                activity = activity,
                 messages = state.messages.map { if (it.uuid == assistantUuid) it.copy(blocks = blocks.toList()) else it },
             )
     }
+
+    /** The live line under the reply while Claude works: what the tool call in flight is doing. */
+    private fun toolActivityLabel(name: String?): String =
+        when (name) {
+            "web_search" -> "Searching the web…"
+            "bash_tool", "bash" -> "Running a command…"
+            "repl", "repl_v0", "code_execution" -> "Running code…"
+            "view" -> "Reading a file…"
+            "create_file", "str_replace", "edit_file" -> "Editing a file…"
+            "artifacts" -> "Building an artifact…"
+            null -> "Working…"
+            else -> "Using ${name.replace('_', ' ')}…"
+        }
 
     private suspend fun runStream(prompt: String, pending: List<PendingAttachment>, assistantUuid: String) {
         val uuid =
@@ -269,6 +285,8 @@ class ChatViewModel(
         var toolName: String? = null
         val toolBuffer = StringBuilder()
         var failure: String? = null
+        var activity: String? = "Thinking…"
+        updateAssistant(assistantUuid, blocks, activity)
 
         val flow: Flow<StreamEvent> =
             try {
@@ -318,6 +336,7 @@ class ChatViewModel(
         flow.collect { event ->
             when (event) {
                 is StreamEvent.TextDelta -> {
+                    activity = null
                     val last = blocks.lastOrNull()
                     if (last is MessageBlock.Text) {
                         blocks[blocks.lastIndex] = last.copy(text = last.text + event.text)
@@ -326,6 +345,7 @@ class ChatViewModel(
                     }
                 }
                 is StreamEvent.ThinkingDelta -> {
+                    activity = "Thinking…"
                     val last = blocks.lastOrNull()
                     if (last is MessageBlock.Thinking) {
                         blocks[blocks.lastIndex] = last.copy(text = last.text + event.text)
@@ -338,6 +358,9 @@ class ChatViewModel(
                         toolIndex = event.index
                         toolName = event.name
                         toolBuffer.clear()
+                        activity = toolActivityLabel(event.name)
+                    } else if (event.kind == BlockKind.TOOL_RESULT) {
+                        activity = null
                     }
                 }
                 is StreamEvent.InputJsonDelta -> {
@@ -352,17 +375,17 @@ class ChatViewModel(
                     }
                 }
                 is StreamEvent.MessageStart -> Unit
-                is StreamEvent.Done -> Unit
+                is StreamEvent.Done -> activity = null
                 is StreamEvent.Failure -> failure = event.message
             }
-            updateAssistant(assistantUuid, blocks)
+            updateAssistant(assistantUuid, blocks, activity)
         }
 
         if (failure != null) {
-            state = state.copy(streaming = false, error = failure)
+            state = state.copy(streaming = false, error = failure, activity = null)
             return
         }
-        state = state.copy(streaming = false)
+        state = state.copy(streaming = false, activity = null)
 
         if (repo.isWeb) {
             refreshFromServer(uuid, assistantUuid, blocks)

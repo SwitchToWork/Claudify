@@ -2,6 +2,7 @@ package com.switchtowork.claudify.data.repo
 
 import com.switchtowork.claudify.data.model.Project
 import com.switchtowork.claudify.data.model.ProjectDoc
+import com.switchtowork.claudify.data.model.ProjectFile
 import com.switchtowork.claudify.data.remote.ClaudeException
 import com.switchtowork.claudify.data.remote.ClaudeWebClient
 import com.switchtowork.claudify.data.settings.AuthMode
@@ -61,5 +62,20 @@ class ProjectsRepository(
     suspend fun deleteDoc(projectUuid: String, docUuid: String) {
         requireWeb()
         web.deleteProjectDoc(projectUuid, docUuid)
+    }
+
+    suspend fun files(projectUuid: String): List<ProjectFile> {
+        requireWeb()
+        return web.listProjectFiles(projectUuid)
+    }
+
+    suspend fun uploadFile(projectUuid: String, name: String, mime: String, bytes: ByteArray): ProjectFile {
+        requireWeb()
+        return web.uploadProjectFile(projectUuid, name, mime, bytes)
+    }
+
+    suspend fun deleteFile(projectUuid: String, fileUuid: String) {
+        requireWeb()
+        web.deleteProjectFiles(projectUuid, listOf(fileUuid))
     }
 }

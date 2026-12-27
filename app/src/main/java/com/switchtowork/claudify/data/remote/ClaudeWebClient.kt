@@ -5,6 +5,7 @@ import com.switchtowork.claudify.data.model.ConversationDetail
 import com.switchtowork.claudify.data.model.ConversationSummary
 import com.switchtowork.claudify.data.model.Project
 import com.switchtowork.claudify.data.model.ProjectDoc
+import com.switchtowork.claudify.data.model.ProjectFile
 import com.switchtowork.claudify.data.model.RawBlock
 import com.switchtowork.claudify.data.model.RawMessage
 import com.switchtowork.claudify.data.settings.SettingsStore
@@ -563,6 +564,70 @@ class ClaudeWebClient(
                     .url("$BASE/organizations/${org()}/projects/$projectUuid/docs/$docUuid")
                     .claude()
                     .delete()
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    // ── Project knowledge files ────────────────────────────────────────────
+    //
+    // Project knowledge has two lists: text docs at /docs and uploaded files at /files.
+    // The web UI turns PDFs and images into uploads (multipart, one part named "file" on
+    // /projects/{uuid}/upload) and everything else into docs. Both count toward the project's
+    // knowledge size; the uploads are removed through /files/delete_many, not DELETE /docs.
+
+    suspend fun listProjectFiles(projectUuid: String): List<ProjectFile> =
+        withContext(Dispatchers.IO) {
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/projects/$projectUuid/files")
+                        .claude()
+                        .get()
+                        .build(),
+                )
+            val array = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: JsonArray(emptyList())
+            runCatching { json.decodeFromJsonElement(ListSerializer(ProjectFile.serializer()), array) }.getOrElse { emptyList() }
+        }
+
+    /** Uploads a PDF or image into a project's knowledge. The reply is the row /files will list. */
+    suspend fun uploadProjectFile(projectUuid: String, name: String, mime: String, bytes: ByteArray): ProjectFile =
+        withContext(Dispatchers.IO) {
+            val multipart =
+                MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaTypeOrNull()))
+                    .build()
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/projects/$projectUuid/upload")
+                        .claude()
+                        .post(multipart)
+                        .build(),
+                )
+            runCatching { json.decodeFromString(ProjectFile.serializer(), body) }
+                .getOrElse { ProjectFile(uuid = "", fileName = name) }
+        }
+
+    /** Removes project uploads. The web UI does this with POST .../files/delete_many {file_uuids}. */
+    suspend fun deleteProjectFiles(projectUuid: String, fileUuids: List<String>) {
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    put(
+                        "file_uuids",
+                        buildJsonArray {
+                            fileUuids.forEach { add(JsonPrimitive(it)) }
+                        },
+                    )
+                }
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/projects/$projectUuid/files/delete_many")
+                    .claude()
+                    .post(payload.toString().toRequestBody(JSON_MEDIA))
                     .build(),
             )
             Unit

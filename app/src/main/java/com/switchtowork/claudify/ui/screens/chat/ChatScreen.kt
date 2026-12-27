@@ -1,8 +1,16 @@
 package com.switchtowork.claudify.ui.screens.chat
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
@@ -112,6 +121,14 @@ fun ChatScreen(
             }
         }
 
+    val voiceLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) {
+                input = if (input.isBlank()) spoken else input.trimEnd() + " " + spoken
+            }
+        }
+
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.blocks?.size) {
         if (state.messages.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(state.messages.lastIndex) }
@@ -179,6 +196,9 @@ fun ChatScreen(
                                     }
                                 }
                             }
+                            if (state.streaming) {
+                                item(key = "activity") { ActivityRow(state.activity ?: "Working…") }
+                            }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
                     }
@@ -220,6 +240,15 @@ fun ChatScreen(
                     input = ""
                 },
                 onStop = vm::stop,
+                onVoice = {
+                    val intent =
+                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Claude")
+                        }
+                    runCatching { voiceLauncher.launch(intent) }
+                        .onFailure { vm.note("No speech recogniser is available on this phone.") }
+                },
             )
         }
     }
@@ -376,9 +405,9 @@ private fun MessageItem(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (message.blocks.isEmpty()) {
+            if (message.blocks.isEmpty() && !streaming) {
                 Text(
-                    if (streaming) "Thinking…" else "No reply yet.",
+                    "No reply yet.",
                     style = PebbleType.body,
                     color = pal.muted,
                 )
@@ -462,6 +491,33 @@ private fun BlockView(block: MessageBlock, onOpenArtifact: (String) -> Unit) {
         is MessageBlock.Artifact -> ArtifactCard(block) { onOpenArtifact(block.id) }
         is MessageBlock.Tool -> PebbleBadge(toolLabel(block.name), icon = PebblifyIcons.Bolt, tone = PebbleTone.Quiet)
         is MessageBlock.Image -> PebbleBadge(block.name, icon = PebblifyIcons.Image, tone = PebbleTone.Quiet)
+    }
+}
+
+/** The live line under the reply while Claude works — what it is doing right now. */
+@Composable
+private fun ActivityRow(label: String) {
+    val pal = pebble
+    val transition = rememberInfiniteTransition(label = "activity")
+    val pulse by
+        transition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 700), RepeatMode.Reverse),
+            label = "activityPulse",
+        )
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(26.dp).clip(CircleShape).background(pal.soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(PebblifyIcons.AutoAwesome, null, tint = pal.accent, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = PebbleType.body, color = pal.muted, modifier = Modifier.alpha(pulse))
     }
 }
 
@@ -570,6 +626,7 @@ private fun ChatComposer(
     onRemoveAttachment: (Int) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onVoice: () -> Unit,
 ) {
     val pal = pebble
     Column(
@@ -652,7 +709,15 @@ private fun ChatComposer(
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
+            PebbleRoundButton(
+                icon = PebblifyIcons.Mic,
+                description = "Speak to Claude",
+                onClick = onVoice,
+                size = 44.dp,
+                iconSize = 20.dp,
+            )
+            Spacer(Modifier.width(6.dp))
             PebbleRoundButton(
                 icon = if (streaming) PebblifyIcons.Stop else PebblifyIcons.ArrowUp,
                 description = if (streaming) "Stop" else "Send",

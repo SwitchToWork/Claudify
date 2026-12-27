@@ -49,6 +49,19 @@ fun readAttachment(context: Context, uri: Uri): PendingAttachment? =
         }
     }.getOrNull()
 
+/** A picked file's raw contents, for uploads that need the real bytes (project knowledge). */
+data class PickedFile(val name: String, val mime: String, val bytes: ByteArray)
+
+fun readPickedFile(context: Context, uri: Uri): PickedFile? =
+    runCatching {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val name = displayName(resolver, uri)
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > MAX_ATTACHMENT_BYTES) return null
+        PickedFile(name = name, mime = mime, bytes = bytes)
+    }.getOrNull()
+
 private const val MAX_TEXT = 120_000
 
 private fun displayName(resolver: ContentResolver, uri: Uri): String {

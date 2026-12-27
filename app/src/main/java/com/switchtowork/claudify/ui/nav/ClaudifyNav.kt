@@ -8,17 +8,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -333,17 +329,18 @@ private fun ClaudifyBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val pal = pebble
-    // Equal, fixed-width slots: a tab switch only recolours two pills, so the bar never re-measures
-    // or re-lays-out mid-switch (PebbleTube's rule: set the width, do not animate it).
+    // The bar hugs its tabs exactly as before: the active tab is the accent pill with its label,
+    // the others are bare icons. Widths are set per state rather than animated (no animateContentSize),
+    // so a switch lays the bar out once instead of re-measuring every frame.
     Surface(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp).navigationBarsPadding(),
+        modifier = modifier.padding(horizontal = 24.dp, vertical = 14.dp).navigationBarsPadding(),
         shape = RoundedCornerShape(PebbleDim.pill),
         color = pal.card,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(6.dp),
+            Modifier.padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -354,18 +351,18 @@ private fun ClaudifyBottomBar(
                 val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
-                        .weight(1f)
                         .pressScale(interaction, pressedScale = 0.96f)
                         .clip(RoundedCornerShape(PebbleDim.pill))
                         .background(bg)
                         .clickable(interactionSource = interaction, indication = null) { if (!selected) onSelect(tab.route) }
-                        .padding(vertical = 12.dp),
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(tab.icon, contentDescription = tab.label, tint = fg, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(tab.label, style = PebbleType.pill, color = fg, maxLines = 1)
+                    if (selected) {
+                        Text(tab.label, style = PebbleType.pill, color = fg)
+                    }
                 }
             }
         }

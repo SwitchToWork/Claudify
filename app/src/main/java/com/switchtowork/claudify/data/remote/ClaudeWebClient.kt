@@ -1,6 +1,12 @@
 package com.switchtowork.claudify.data.remote
 
+import com.switchtowork.claudify.data.model.AccountDetails
 import com.switchtowork.claudify.data.model.AccountInfo
+import com.switchtowork.claudify.data.model.Connector
+import com.switchtowork.claudify.data.model.Membership
+import com.switchtowork.claudify.data.model.OverageInfo
+import com.switchtowork.claudify.data.model.SubscriptionInfo
+import com.switchtowork.claudify.data.model.UsageInfo
 import com.switchtowork.claudify.data.model.ConversationDetail
 import com.switchtowork.claudify.data.model.ConversationSummary
 import com.switchtowork.claudify.data.model.Project
@@ -19,11 +25,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -628,6 +636,187 @@ class ClaudeWebClient(
                     .url("$BASE/organizations/${org()}/projects/$projectUuid/files/delete_many")
                     .claude()
                     .post(payload.toString().toRequestBody(JSON_MEDIA))
+                    .build(),
+            )
+            Unit
+        }
+    }
+
+    // ── Account, plan and usage ─────────────────────────────────────────────
+
+    suspend fun getAccount(): AccountDetails =
+        withContext(Dispatchers.IO) {
+            val body = execute(Request.Builder().url("$BASE/account").claude().get().build())
+            val root =
+                runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+                    ?: throw ClaudeException("Could not read your account.")
+            AccountDetails(
+                uuid = root.str("uuid"),
+                email = root.str("email_address") ?: root.str("email"),
+                fullName = root.str("full_name") ?: root.str("name"),
+                memberships =
+                    (root.arr("memberships") ?: JsonArray(emptyList())).mapNotNull { it as? JsonObject }.map { m ->
+                        val org = m["organization"] as? JsonObject
+                        Membership(
+                            orgUuid = org?.str("uuid"),
+                            orgName = org?.str("name"),
+                            role = m.str("role"),
+                            capabilities =
+                                org?.arr("capabilities")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                                    ?: emptyList(),
+                            billingType = org?.str("billing_type"),
+                        )
+                    },
+            )
+        }
+
+    suspend fun getSubscription(): SubscriptionInfo? =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching {
+                    execute(Request.Builder().url("$BASE/organizations/${org()}/subscription_details").claude().get().build())
+                }.getOrNull() ?: return@withContext null
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return@withContext null
+            SubscriptionInfo(
+                status = root.str("status"),
+                billingInterval = root.str("billing_interval"),
+                renewsAt = root.str("next_charge_at") ?: root.str("next_charge_date"),
+                planEndsAt = root.str("plan_ending_at") ?: root.str("plan_ending_before"),
+                paymentBrand = (root["payment_method"] as? JsonObject)?.str("brand"),
+                planName = root.str("plan") ?: root.str("plan_name") ?: root.str("subscription_plan") ?: root.str("tier"),
+            )
+        }
+
+    suspend fun getUsage(): UsageInfo? =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching {
+                    execute(Request.Builder().url("$BASE/organizations/${org()}/usage").claude().get().build())
+                }.getOrNull() ?: return@withContext null
+            runCatching { json.decodeFromString(UsageInfo.serializer(), body) }.getOrNull()
+        }
+
+    suspend fun getOverage(): OverageInfo? =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching {
+                    execute(Request.Builder().url("$BASE/organizations/${org()}/overage_spend_limit").claude().get().build())
+                }.getOrNull() ?: return@withContext null
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return@withContext null
+            OverageInfo(
+                enabled = root.bool("is_enabled") ?: false,
+                usedCredits = (root["used_credits"] as? JsonPrimitive)?.doubleOrNull,
+                monthlyLimit =
+                    (root["monthly_credit_limit"] as? JsonPrimitive)?.doubleOrNull
+                        ?: (root["monthly_limit"] as? JsonPrimitive)?.doubleOrNull,
+            )
+        }
+
+    // ── Connectors (remote MCP servers) ─────────────────────────────────────
+
+    /**
+     * Lists the account's connectors. Two sources are merged by uuid: the plain remote_servers list
+     * (custom servers) and mcp/v2/bootstrap, an SSE stream whose events carry each server's uuid,
+     * name, url, connected flag, auth status and tools.
+     */
+    suspend fun listConnectors(): List<Connector> =
+        withContext(Dispatchers.IO) {
+            val out = LinkedHashMap<String, Connector>()
+            runCatching {
+                execute(Request.Builder().url("$BASE/organizations/${org()}/mcp/remote_servers").claude().get().build())
+            }.getOrNull()?.let { body ->
+                runCatching { json.parseToJsonElement(body) }.getOrNull()?.let { collectConnectors(it, out) }
+            }
+            runCatching {
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/mcp/v2/bootstrap")
+                        .claude(accept = "text/event-stream")
+                        .get()
+                        .build(),
+                )
+            }.getOrNull()?.let { body ->
+                body.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.startsWith("data:") }
+                    .forEach { line ->
+                        val data = line.removePrefix("data:").trim()
+                        if (data.isNotEmpty() && data != "[DONE]") {
+                            runCatching { json.parseToJsonElement(data) }.getOrNull()?.let { collectConnectors(it, out) }
+                        }
+                    }
+            }
+            out.values.toList()
+        }
+
+    private fun collectConnectors(
+        node: kotlinx.serialization.json.JsonElement?,
+        out: MutableMap<String, Connector>,
+    ) {
+        when (node) {
+            is JsonObject -> {
+                val uuid = node.str("uuid") ?: node.str("id")
+                val name = node.str("name")
+                val hasServerFields =
+                    node.containsKey("url") || node.containsKey("connected") ||
+                        node.containsKey("auth_status") || node.containsKey("authStatus") || node.containsKey("tools")
+                if (uuid != null && name != null && hasServerFields) {
+                    val existing = out[uuid]
+                    out[uuid] =
+                        Connector(
+                            uuid = uuid,
+                            name = name,
+                            url = node.str("url") ?: existing?.url,
+                            connected = node.bool("connected") ?: existing?.connected,
+                            authStatus = node.str("auth_status") ?: node.str("authStatus") ?: existing?.authStatus,
+                            toolCount = (node["tools"] as? JsonArray)?.size ?: existing?.toolCount,
+                        )
+                } else {
+                    node.values.forEach { collectConnectors(it, out) }
+                }
+            }
+            is JsonArray -> node.forEach { collectConnectors(it, out) }
+            else -> Unit
+        }
+    }
+
+    /** Adds a custom connector by URL. The server's OAuth sign-in still happens on claude.ai. */
+    suspend fun addConnector(name: String, url: String): Connector =
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    put("name", name)
+                    put("url", url)
+                    put("custom_oauth_client_id", JsonNull)
+                    put("id_jag_config", JsonNull)
+                    put("attestations", buildJsonArray {})
+                }
+            val body =
+                execute(
+                    Request.Builder()
+                        .url("$BASE/organizations/${org()}/mcp/remote_servers")
+                        .claude()
+                        .post(payload.toString().toRequestBody(JSON_MEDIA))
+                        .build(),
+                )
+            val obj = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            Connector(
+                uuid = obj?.str("uuid") ?: "",
+                name = obj?.str("name") ?: name,
+                url = obj?.str("url") ?: url,
+                connected = false,
+                authStatus = obj?.str("auth_status"),
+                toolCount = null,
+            )
+        }
+
+    suspend fun deleteConnector(uuid: String) {
+        withContext(Dispatchers.IO) {
+            execute(
+                Request.Builder()
+                    .url("$BASE/organizations/${org()}/mcp/remote_servers/$uuid")
+                    .claude()
+                    .delete()
                     .build(),
             )
             Unit

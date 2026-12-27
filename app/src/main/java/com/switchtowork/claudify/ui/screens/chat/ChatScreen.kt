@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,7 @@ import com.switchtowork.claudify.ui.pebble.PebbleTopBar
 import com.switchtowork.claudify.ui.pebble.PebbleType
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatScreen(
@@ -107,7 +109,11 @@ fun ChatScreen(
     var showMore by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showOutline by remember { mutableStateOf(false) }
+    var showFiles by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val allFiles = remember(state.messages) { state.messages.flatMap { it.files }.distinctBy { it.fileUuid } }
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -267,14 +273,27 @@ fun ChatScreen(
             title = state.title,
             subtitle = ModelCatalog.labelFor(state.model),
             actions =
-                listOf(
-                    SheetAction("Rename", PebblifyIcons.Edit) { showRename = true },
-                    SheetAction(if (state.isStarred) "Remove star" else "Star", if (state.isStarred) PebblifyIcons.StarFilled else PebblifyIcons.Star) { vm.toggleStar() },
-                    SheetAction("Copy transcript", PebblifyIcons.ContentCopy) {
+                buildList {
+                    add(SheetAction(if (state.isStarred) "Unpin" else "Pin", if (state.isStarred) PebblifyIcons.StarFilled else PebblifyIcons.Star) { vm.toggleStar() })
+                    add(SheetAction("Share", PebblifyIcons.Share) {
+                        val intent =
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, transcript(state.messages))
+                            }
+                        runCatching { context.startActivity(Intent.createChooser(intent, "Share chat")) }
+                    })
+                    add(SheetAction("Rename", PebblifyIcons.Edit) { showRename = true })
+                    add(SheetAction("Conversation outline", PebblifyIcons.List) { showOutline = true })
+                    add(SheetAction("Find in chat", PebblifyIcons.Search) { showOutline = true })
+                    if (allFiles.isNotEmpty()) {
+                        add(SheetAction("Files (${allFiles.size})", PebblifyIcons.Folder) { showFiles = true })
+                    }
+                    add(SheetAction("Copy transcript", PebblifyIcons.ContentCopy) {
                         clipboard.setText(AnnotatedString(transcript(state.messages)))
-                    },
-                    SheetAction("Delete chat", PebblifyIcons.Trash, danger = true) { showDelete = true },
-                ),
+                    })
+                    add(SheetAction("Delete chat", PebblifyIcons.Trash, danger = true) { showDelete = true })
+                },
             onDismiss = { showMore = false },
         )
     }
@@ -300,8 +319,23 @@ fun ChatScreen(
         )
     }
 
-    if (state.incognito && state.messages.isEmpty()) {
-        // Nothing to draw: the composer's Incognito pill already says what this chat is.
+    if (showOutline) {
+        ConversationOutlineSheet(
+            messages = state.messages,
+            onJump = { index -> scope.launch { runCatching { listState.animateScrollToItem(index) } } },
+            onDismiss = { showOutline = false },
+        )
+    }
+
+    if (showFiles) {
+        ChatFilesSheet(
+            files = allFiles,
+            downloading = state.downloading,
+            downloaded = state.downloaded,
+            onDownload = { file -> vm.downloadFile(context, file) },
+            onDownloadAll = { allFiles.forEach { file -> vm.downloadFile(context, file) } },
+            onDismiss = { showFiles = false },
+        )
     }
 }
 

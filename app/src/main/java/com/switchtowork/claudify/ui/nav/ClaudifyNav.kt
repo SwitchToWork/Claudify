@@ -39,10 +39,13 @@ import com.switchtowork.claudify.ui.pebble.PebbleDim
 import com.switchtowork.claudify.ui.pebble.PebbleType
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
+import com.switchtowork.claudify.ui.screens.account.AccountScreen
+import com.switchtowork.claudify.ui.screens.account.PlanScreen
 import com.switchtowork.claudify.ui.screens.artifact.ArtifactScreen
 import com.switchtowork.claudify.ui.screens.chat.ChatScreen
 import com.switchtowork.claudify.ui.screens.chat.ChatViewModel
 import com.switchtowork.claudify.ui.screens.chats.ChatsScreen
+import com.switchtowork.claudify.ui.screens.connectors.ConnectorsScreen
 import com.switchtowork.claudify.ui.screens.projects.ProjectScreen
 import com.switchtowork.claudify.ui.screens.projects.ProjectsScreen
 import com.switchtowork.claudify.ui.screens.settings.SettingsScreen
@@ -57,6 +60,9 @@ private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PROJECT = "project/{uuid}"
 private const val ROUTE_ARTIFACT = "artifact/{id}"
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_ACCOUNT = "account"
+private const val ROUTE_PLAN = "plan"
+private const val ROUTE_CONNECTORS = "connectors"
 
 @Composable
 fun ClaudifyNav(graph: AppGraph) {
@@ -161,7 +167,31 @@ fun ClaudifyNav(graph: AppGraph) {
                             launchSingleTop = true
                         }
                     },
+                    onOpenAccount = { nav.navigate(ROUTE_ACCOUNT) },
+                    onOpenPlan = { nav.navigate(ROUTE_PLAN) },
+                    onOpenConnectors = { nav.navigate(ROUTE_CONNECTORS) },
                 )
+            }
+
+            composable(ROUTE_ACCOUNT) {
+                AccountScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenPlan = { nav.navigate(ROUTE_PLAN) },
+                    onSignedOut = {
+                        nav.navigate(ROUTE_SIGN_IN) {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
+            composable(ROUTE_PLAN) {
+                PlanScreen(onBack = { nav.popBackStack() })
+            }
+
+            composable(ROUTE_CONNECTORS) {
+                ConnectorsScreen(onBack = { nav.popBackStack() })
             }
         }
 

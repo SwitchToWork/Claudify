@@ -43,6 +43,15 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Incognito chats** — start a chat that is deleted from your Claude account when you leave it.
 - **Model picker** — Sonnet 5.6, Opus 5, Sonnet 5, Opus 4.8, Opus 4.7, Sonnet 4.6, Haiku 4.5
   (cookie mode), or the models your API key can see.
+- **Settings → Account** — who is signed in: name, email, organization, plan, sign-in method, sign out.
+- **Settings → Plan & usage** — the subscription (status, renewal, billing interval) and the live
+  usage windows from claude.ai's usage page: 5-hour window, weekly all-models, per-model weekly
+  limits, extra usage — each with a bar and a "resets in…" line, refreshable.
+- **Settings → Connectors** — the remote MCP servers on the account: status (Connected / Needs
+  sign-in / Not connected), URL, tool count; add a custom connector by URL, remove one. OAuth
+  sign-in for a connector is finished on claude.ai.
+- **Chat menu** — Pin, Share, Rename, Conversation outline (searchable, tap to jump), Find in chat,
+  Files sheet (every file in the chat, "Download N files"), copy transcript, delete.
 - **Appearance** — System / Light / Dark, pitch black for OLED, seven accents that tint the whole
   Pebble palette, OneGit Sans throughout.
 - **Retry**, copy transcript, stop generating.
@@ -95,7 +104,10 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 | Incognito chats | Yes |
 | Model picker | Yes |
 | Chat search, star, rename, delete | Yes |
-| Memory, styles, skills, connectors / MCP, interactive apps | No |
+| Connectors / MCP — list, add by URL, remove | Yes (Settings → Connectors); OAuth sign-in on claude.ai |
+| Account page, plan and usage windows | Yes (Settings → Account, Plan & usage) |
+| Chat menu: pin, share, rename, outline, find in chat, files sheet | Yes |
+| Memory, styles, skills, interactive apps | No |
 | Android app integrations (messages, calendar, alarms, maps…) | No |
 | Multiple accounts, shared chats, monthly recap, widgets | No |
 | Themes (system / light / dark, pitch black, accents) | Yes — Pebble design system |
@@ -105,7 +117,7 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 
 | Layer | What it does |
 |---|---|
-| `data/remote/ClaudeWebClient.kt` | claude.ai's private API: organizations, `chat_conversations_v2`, conversation detail (`rendering_mode=messages`), `completion` (SSE), `upload`, file downloads (`/files/{uuid}/contents` and the sandbox's `wiggle/download-file`), projects, project docs, project file uploads (`/projects/{uuid}/upload`, `/files`, `/files/delete_many`). |
+| `data/remote/ClaudeWebClient.kt` | claude.ai's private API: organizations, `chat_conversations_v2`, conversation detail (`rendering_mode=messages`), `completion` (SSE), `upload`, file downloads (`/files/{uuid}/contents` and the sandbox's `wiggle/download-file`), projects, project docs, project file uploads (`/projects/{uuid}/upload`, `/files`, `/files/delete_many`), account (`/api/account`), plan (`subscription_details`), usage (`/usage`, `overage_spend_limit`), connectors (`/mcp/v2/bootstrap`, `/mcp/remote_servers`). |
 | `data/remote/AnthropicClient.kt` | Official Messages API with `x-api-key`: `/v1/models`, `/v1/messages` (SSE). |
 | `data/remote/Sse.kt` | One SSE event parser for both streams (`content_block_start/delta/stop`, `message_start/stop`, `error`). |
 | `data/repo/ChatRepository.kt` | Picks the back end from the sign-in; maps claude.ai message blocks to app blocks and extracts artifacts. |

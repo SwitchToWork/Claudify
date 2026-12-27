@@ -53,13 +53,24 @@ import com.switchtowork.claudify.ui.pebble.PebbleTopBar
 import com.switchtowork.claudify.ui.pebble.PebbleType
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
+import com.switchtowork.claudify.ui.graphViewModel
 import com.switchtowork.claudify.ui.theme.AccentOptions
+import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(onSignedOut: () -> Unit) {
+fun SettingsScreen(
+    onSignedOut: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onOpenPlan: () -> Unit,
+    onOpenConnectors: () -> Unit,
+) {
     val graph = LocalAppGraph.current
     val settings = graph.settings
     val pal = pebble
+    val summaryVm = graphViewModel { SettingsSummaryViewModel(it) }
+    val summary = summaryVm.summary
+
+    LaunchedEffect(Unit) { summaryVm.refresh() }
 
     var showModel by remember { mutableStateOf(false) }
     var showSignOut by remember { mutableStateOf(false) }
@@ -82,20 +93,50 @@ fun SettingsScreen(onSignedOut: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 item {
-                    PebbleGroup(header = "Account") {
+                    val planSubtitle =
+                        when {
+                            settings.authMode != AuthMode.COOKIE -> "Billed in the Anthropic Console"
+                            summary.planLabel != null ->
+                                "Claude ${summary.planLabel}" +
+                                    (summary.weeklyPercent?.let { " · ${it.roundToInt()}% weekly" } ?: "")
+                            else -> "Subscription and usage"
+                        }
+                    val connectorsSubtitle =
+                        when {
+                            settings.authMode != AuthMode.COOKIE -> "Needs the claude.ai sign-in"
+                            summary.connectorCount != null ->
+                                if (summary.connectorCount == 1) "1 connector" else "${summary.connectorCount} connectors"
+                            else -> "MCP servers on your account"
+                        }
+                    val accountSubtitle =
+                        when (settings.authMode) {
+                            AuthMode.COOKIE -> summary.email ?: settings.orgName.ifBlank { "Claude account" }
+                            AuthMode.API_KEY -> "Anthropic API key · stored on this device"
+                        }
+
+                    PebbleGroup(header = "Claude account") {
                         PebbleNavRow(
-                            title =
-                                if (settings.authMode == AuthMode.COOKIE) {
-                                    "Signed in with a claude.ai cookie"
-                                } else {
-                                    "Signed in with an Anthropic API key"
-                                },
-                            subtitle =
-                                when (settings.authMode) {
-                                    AuthMode.COOKIE -> settings.orgName.ifBlank { "Claude account" }
-                                    AuthMode.API_KEY -> "api.anthropic.com · chats are stored on this device"
-                                },
-                            icon = PebblifyIcons.Person,
+                            title = "Account",
+                            subtitle = accountSubtitle,
+                            icon = PebblifyIcons.AccountCircle,
+                            chevron = true,
+                            onClick = onOpenAccount,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Plan & usage",
+                            subtitle = planSubtitle,
+                            icon = PebblifyIcons.Gauge,
+                            chevron = true,
+                            onClick = onOpenPlan,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Connectors",
+                            subtitle = connectorsSubtitle,
+                            icon = PebblifyIcons.Link,
+                            chevron = true,
+                            onClick = onOpenConnectors,
                         )
                         PebbleDivider(startInset = PebbleDim.cardPad)
                         PebbleNavRow(

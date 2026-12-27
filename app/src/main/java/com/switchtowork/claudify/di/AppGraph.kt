@@ -4,6 +4,7 @@ import android.content.Context
 import com.switchtowork.claudify.data.remote.AnthropicClient
 import com.switchtowork.claudify.data.remote.ClaudeException
 import com.switchtowork.claudify.data.remote.ClaudeWebClient
+import com.switchtowork.claudify.data.repo.AccountRepository
 import com.switchtowork.claudify.data.repo.ChatRepository
 import com.switchtowork.claudify.data.repo.LocalChatStore
 import com.switchtowork.claudify.data.repo.ProjectsRepository
@@ -30,6 +31,7 @@ class AppGraph(context: Context) {
     val local = LocalChatStore(context)
     val chats = ChatRepository(settings, web, api, local)
     val projects = ProjectsRepository(settings, web)
+    val account = AccountRepository(settings, web)
 
     /** Validates the pasted cookie against claude.ai and remembers the organization it can chat in. */
     suspend fun signInWithCookie(raw: String) {

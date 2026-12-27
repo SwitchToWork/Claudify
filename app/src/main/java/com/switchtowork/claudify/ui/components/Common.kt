@@ -50,6 +50,34 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/** Reads an ISO timestamp however claude.ai wrote it: with a Z, an offset, or no zone at all. */
+fun parseInstant(iso: String?): Instant? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching { Instant.parse(iso) }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+        ?: runCatching { java.time.LocalDateTime.parse(iso).atZone(ZoneId.systemDefault()).toInstant() }.getOrNull()
+}
+
+/** "Resets in 2h 10m" — the line under a usage bar. */
+fun resetIn(iso: String?): String {
+    val instant = parseInstant(iso) ?: return ""
+    val diff = Duration.between(Instant.now(), instant)
+    if (diff.isNegative) return "Resetting now"
+    val hours = diff.toHours()
+    val minutes = diff.toMinutes() % 60
+    return when {
+        diff.toDays() >= 1 -> "Resets in ${diff.toDays()}d ${hours % 24}h"
+        hours >= 1 -> "Resets in ${hours}h ${minutes}m"
+        else -> "Resets in ${minutes}m"
+    }
+}
+
+/** "3 Jan 2027" for a renewal or expiry date. */
+fun formatDay(iso: String?): String {
+    val instant = parseInstant(iso) ?: return iso.orEmpty()
+    return DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneId.systemDefault()).format(instant)
+}
+
 /** "Today", "Yesterday", "Previous 7 days"… the heading a chat list groups under. */
 fun dayBucket(iso: String?): String {
     val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return "Older"

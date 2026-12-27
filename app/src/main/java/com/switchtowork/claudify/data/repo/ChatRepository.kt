@@ -113,6 +113,12 @@ class ChatRepository(
         return web.uploadFile(name, mime, bytes)
     }
 
+    /** Moves a chat into a project (or out of one when [projectUuid] is null). claude.ai sign-in only. */
+    suspend fun moveToProject(uuid: String, projectUuid: String?) {
+        if (!isWeb) throw ClaudeException("Projects need the claude.ai sign-in.")
+        web.updateConversation(uuid, projectUuid = projectUuid)
+    }
+
     /** Fetches a file a message refers to, from claude.ai. API-key chats carry no downloadable files. */
     suspend fun downloadFile(conversationUuid: String?, file: ChatFile): ByteArray {
         if (!isWeb) throw ClaudeException("Files from an API-key chat are not downloadable here.")

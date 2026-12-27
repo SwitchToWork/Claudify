@@ -6,6 +6,9 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -52,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
@@ -61,6 +65,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +76,8 @@ import com.switchtowork.claudify.data.model.ChatMessage
 import com.switchtowork.claudify.data.model.MessageBlock
 import com.switchtowork.claudify.data.model.ModelCatalog
 import com.switchtowork.claudify.data.model.PendingAttachment
+import com.switchtowork.claudify.data.model.Project
+import com.switchtowork.claudify.ui.LocalAppGraph
 import com.switchtowork.claudify.ui.components.ConfirmDialog
 import com.switchtowork.claudify.ui.components.ErrorLine
 import com.switchtowork.claudify.ui.components.MarkdownText
@@ -79,7 +86,9 @@ import com.switchtowork.claudify.ui.components.PebbleActionSheet
 import com.switchtowork.claudify.ui.components.SheetAction
 import com.switchtowork.claudify.ui.components.TextInputDialog
 import com.switchtowork.claudify.ui.components.MAX_ATTACHMENT_BYTES
+import com.switchtowork.claudify.ui.components.RowIconButton
 import com.switchtowork.claudify.ui.components.readAttachment
+import com.switchtowork.claudify.ui.components.rememberSpeaker
 import com.switchtowork.claudify.ui.pebble.PebbleBadge
 import com.switchtowork.claudify.ui.pebble.PebbleDim
 import com.switchtowork.claudify.ui.pebble.PebbleEmpty
@@ -87,6 +96,7 @@ import com.switchtowork.claudify.ui.pebble.PebblePage
 import com.switchtowork.claudify.ui.pebble.PebblePill
 import com.switchtowork.claudify.ui.pebble.PebbleRoundButton
 import com.switchtowork.claudify.ui.pebble.PebbleTone
+import com.switchtowork.claudify.ui.pebble.PebbleMotion
 import com.switchtowork.claudify.ui.pebble.PebbleTopBar
 import com.switchtowork.claudify.ui.pebble.PebbleType
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
@@ -111,9 +121,22 @@ fun ChatScreen(
     var showDelete by remember { mutableStateOf(false) }
     var showOutline by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
+    var showProjects by remember { mutableStateOf(false) }
+    var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
+    var projectsLoading by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val graph = LocalAppGraph.current
+    val speaker = rememberSpeaker()
     val allFiles = remember(state.messages) { state.messages.flatMap { it.files }.distinctBy { it.fileUuid } }
+
+    LaunchedEffect(showProjects) {
+        if (showProjects) {
+            projectsLoading = true
+            projects = runCatching { graph.projects.list() }.getOrDefault(emptyList())
+            projectsLoading = false
+        }
+    }
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -166,7 +189,7 @@ fun ChatScreen(
                         }
                     }
                     state.messages.isEmpty() -> {
-                        EmptyChat(onSuggestion = { input = it })
+                        EmptyChat(incognito = state.incognito, onSuggestion = { input = it })
                     }
                     else -> {
                         LazyColumn(
@@ -186,6 +209,15 @@ fun ChatScreen(
                                     downloading = state.downloading,
                                     downloaded = state.downloaded,
                                     onDownload = { file -> vm.downloadFile(context, file) },
+                                    speaking = speaker.speakingId == message.uuid,
+                                    onSpeak = { text -> speaker.speak(message.uuid, text) },
+                                    onRetry =
+                                        if (!state.streaming && message.uuid == state.messages.lastOrNull()?.uuid && !message.isHuman) {
+                                            vm::retry
+                                        } else {
+                                            null
+                                        },
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
                             if (state.error != null) {
@@ -203,7 +235,9 @@ fun ChatScreen(
                                 }
                             }
                             if (state.streaming) {
-                                item(key = "activity") { ActivityRow(state.activity ?: "Working…") }
+                                item(key = "activity") {
+                                    Box(Modifier.animateItem()) { ActivityRow(state.activity ?: "Working…") }
+                                }
                             }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
@@ -211,7 +245,12 @@ fun ChatScreen(
                 }
             }
 
-            state.notice?.let { notice ->
+            AnimatedVisibility(
+                visible = state.notice != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                val notice = state.notice ?: ""
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -286,6 +325,7 @@ fun ChatScreen(
                     add(SheetAction("Rename", PebblifyIcons.Edit) { showRename = true })
                     add(SheetAction("Conversation outline", PebblifyIcons.List) { showOutline = true })
                     add(SheetAction("Find in chat", PebblifyIcons.Search) { showOutline = true })
+                    add(SheetAction("Add to project", PebblifyIcons.Folder) { showProjects = true })
                     if (allFiles.isNotEmpty()) {
                         add(SheetAction("Files (${allFiles.size})", PebblifyIcons.Folder) { showFiles = true })
                     }
@@ -337,6 +377,19 @@ fun ChatScreen(
             onDismiss = { showFiles = false },
         )
     }
+
+    if (showProjects) {
+        ProjectPickerSheet(
+            projects = projects,
+            loading = projectsLoading,
+            currentProjectUuid = state.projectUuid,
+            onPick = { project ->
+                vm.moveToProject(project.uuid)
+                showProjects = false
+            },
+            onDismiss = { showProjects = false },
+        )
+    }
 }
 
 private fun transcript(messages: List<ChatMessage>): String =
@@ -356,7 +409,7 @@ private fun transcript(messages: List<ChatMessage>): String =
     }
 
 @Composable
-private fun EmptyChat(onSuggestion: (String) -> Unit) {
+private fun EmptyChat(incognito: Boolean, onSuggestion: (String) -> Unit) {
     val pal = pebble
     Column(
         Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter),
@@ -367,26 +420,42 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
             Modifier.size(64.dp).clip(CircleShape).background(pal.soft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(PebblifyIcons.AutoAwesome, null, tint = pal.accent, modifier = Modifier.size(30.dp))
+            Icon(
+                if (incognito) PebblifyIcons.Hidden else PebblifyIcons.AutoAwesome,
+                null,
+                tint = pal.accent,
+                modifier = Modifier.size(30.dp),
+            )
         }
         Spacer(Modifier.height(18.dp))
-        Text("What can I help with?", style = PebbleType.sheetTitle, color = pal.ink)
+        Text(
+            if (incognito) "Incognito" else "What can I help with?",
+            style = PebbleType.sheetTitle,
+            color = pal.ink,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Ask anything, attach a file, or open an artifact from the reply.",
+            if (incognito) {
+                "Incognito chats stay out of your history and search, and aren't used to train Claude."
+            } else {
+                "Ask anything, attach a file, or open an artifact from the reply."
+            },
             style = PebbleType.body,
             color = pal.muted,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(22.dp))
-        val suggestions =
-            listOf(
-                "Explain this code like I am new to it",
-                "Draft a polite email asking for a refund",
-                "Plan a three-day trip to Kerala",
-            )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            suggestions.forEach { text ->
-                PebblePill(text = text, onClick = { onSuggestion(text) })
+        if (!incognito) {
+            Spacer(Modifier.height(22.dp))
+            val suggestions =
+                listOf(
+                    "Explain this code like I am new to it",
+                    "Draft a polite email asking for a refund",
+                    "Plan a three-day trip to Kerala",
+                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                suggestions.forEach { text ->
+                    PebblePill(text = text, onClick = { onSuggestion(text) })
+                }
             }
         }
     }
@@ -400,11 +469,15 @@ private fun MessageItem(
     downloading: Set<String>,
     downloaded: Set<String>,
     onDownload: (ChatFile) -> Unit,
+    speaking: Boolean = false,
+    onSpeak: (String) -> Unit = {},
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val pal = pebble
     if (message.isHuman) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier.fillMaxWidth().padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.End,
         ) {
             Column(
@@ -426,7 +499,7 @@ private fun MessageItem(
         }
         return
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Box(
             Modifier
                 .padding(top = 2.dp)
@@ -458,6 +531,58 @@ private fun MessageItem(
                     onDownload = { onDownload(file) },
                 )
             }
+            val replyText = message.blocks.filterIsInstance<MessageBlock.Text>().joinToString("\n\n") { it.text }
+            if (!streaming && replyText.isNotBlank()) {
+                MessageActionsRow(
+                    text = replyText,
+                    speaking = speaking,
+                    onSpeak = { onSpeak(replyText) },
+                    onRetry = onRetry,
+                )
+            }
+        }
+    }
+}
+
+/** The quiet row under a reply: copy, share, read aloud, and try again for the latest answer. */
+@Composable
+private fun MessageActionsRow(
+    text: String,
+    speaking: Boolean,
+    onSpeak: () -> Unit,
+    onRetry: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RowIconButton(
+            icon = PebblifyIcons.ContentCopy,
+            description = "Copy reply",
+            onClick = { clipboard.setText(AnnotatedString(text)) },
+        )
+        RowIconButton(
+            icon = PebblifyIcons.Share,
+            description = "Share reply",
+            onClick = {
+                val intent =
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                runCatching { context.startActivity(Intent.createChooser(intent, "Share reply")) }
+            },
+        )
+        RowIconButton(
+            icon = if (speaking) PebblifyIcons.Stop else PebblifyIcons.Play,
+            description = if (speaking) "Stop reading" else "Read aloud",
+            onClick = onSpeak,
+        )
+        if (onRetry != null) {
+            RowIconButton(
+                icon = PebblifyIcons.Refresh,
+                description = "Try again",
+                onClick = onRetry,
+            )
         }
     }
 }
@@ -752,15 +877,19 @@ private fun ChatComposer(
                 iconSize = 20.dp,
             )
             Spacer(Modifier.width(6.dp))
-            PebbleRoundButton(
-                icon = if (streaming) PebblifyIcons.Stop else PebblifyIcons.ArrowUp,
-                description = if (streaming) "Stop" else "Send",
-                onClick = if (streaming) onStop else onSend,
-                filled = true,
-                enabled = streaming || value.isNotBlank(),
-                size = 48.dp,
-                iconSize = 22.dp,
-            )
+            val sendActive = streaming || value.isNotBlank()
+            val sendScale by animateFloatAsState(if (sendActive) 1f else 0.9f, PebbleMotion.Pop, label = "sendScale")
+            Box(Modifier.graphicsLayer { scaleX = sendScale; scaleY = sendScale }) {
+                PebbleRoundButton(
+                    icon = if (streaming) PebblifyIcons.Stop else PebblifyIcons.ArrowUp,
+                    description = if (streaming) "Stop" else "Send",
+                    onClick = if (streaming) onStop else onSend,
+                    filled = true,
+                    enabled = sendActive,
+                    size = 48.dp,
+                    iconSize = 22.dp,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

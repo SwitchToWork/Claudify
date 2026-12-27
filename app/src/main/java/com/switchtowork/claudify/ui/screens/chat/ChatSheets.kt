@@ -38,10 +38,13 @@ import androidx.compose.ui.unit.sp
 import com.switchtowork.claudify.data.model.ChatFile
 import com.switchtowork.claudify.data.model.ChatMessage
 import com.switchtowork.claudify.data.model.MessageBlock
+import com.switchtowork.claudify.data.model.Project
 import com.switchtowork.claudify.ui.components.parseInstant
 import com.switchtowork.claudify.ui.pebble.PebbleBadge
 import com.switchtowork.claudify.ui.pebble.PebbleCard
 import com.switchtowork.claudify.ui.pebble.PebbleDim
+import com.switchtowork.claudify.ui.pebble.PebbleDivider
+import com.switchtowork.claudify.ui.pebble.PebbleNavRow
 import com.switchtowork.claudify.ui.pebble.PebbleEmpty
 import com.switchtowork.claudify.ui.pebble.PebblePrimaryButton
 import com.switchtowork.claudify.ui.pebble.PebbleSearchField
@@ -259,6 +262,68 @@ fun ChatFilesSheet(
                         onClick = onDownloadAll,
                         icon = PebblifyIcons.Download,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** "Add to project": the projects this chat can be moved into. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProjectPickerSheet(
+    projects: List<Project>,
+    loading: Boolean,
+    currentProjectUuid: String?,
+    onPick: (Project) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val pal = pebble
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = pal.bg,
+        shape = RoundedCornerShape(topStart = PebbleDim.card, topEnd = PebbleDim.card),
+        dragHandle = null,
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+            PebbleSheetHeader(
+                title = "Add to project",
+                subtitle = "This chat will follow the project's instructions",
+                onClose = onDismiss,
+            )
+            Box(Modifier.padding(horizontal = PebbleDim.gutter)) {
+                when {
+                    loading -> {
+                        Text("Loading projects…", style = PebbleType.body, color = pal.muted, modifier = Modifier.padding(vertical = 12.dp))
+                    }
+                    projects.isEmpty() -> {
+                        PebbleEmpty(
+                            title = "No projects yet",
+                            message = "Create one in the Projects tab, then come back here.",
+                            icon = PebblifyIcons.Folder,
+                        )
+                    }
+                    else -> {
+                        PebbleCard {
+                            projects.forEachIndexed { index, project ->
+                                if (index > 0) PebbleDivider(startInset = PebbleDim.cardPad)
+                                val current = project.uuid == currentProjectUuid
+                                PebbleNavRow(
+                                    title = project.name.ifBlank { "Untitled project" },
+                                    subtitle = project.description?.takeIf { it.isNotBlank() } ?: if (current) "This chat is already here" else "No description",
+                                    icon = PebblifyIcons.Folder,
+                                    trailing = if (current) {
+                                        { PebbleBadge("Current", tone = PebbleTone.Accent) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = { onPick(project) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -203,6 +203,16 @@ class ChatViewModel(
         }
     }
 
+    /** Adds this chat to a project (claude.ai sign-in only). */
+    fun moveToProject(projectUuid: String) {
+        val uuid = conversationUuid ?: return
+        viewModelScope.launch {
+            runCatching { repo.moveToProject(uuid, projectUuid) }
+                .onSuccess { state = state.copy(projectUuid = projectUuid, notice = "Added to project") }
+                .onFailure { e -> state = state.copy(notice = e.message ?: "Could not add this chat to a project.") }
+        }
+    }
+
     fun deleteChat(onDone: () -> Unit) {
         val uuid = conversationUuid
         if (uuid == null) {

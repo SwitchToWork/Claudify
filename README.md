@@ -51,7 +51,12 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   sign-in / Not connected), URL, tool count; add a custom connector by URL, remove one. OAuth
   sign-in for a connector is finished on claude.ai.
 - **Chat menu** — Pin, Share, Rename, Conversation outline (searchable, tap to jump), Find in chat,
-  Files sheet (every file in the chat, "Download N files"), copy transcript, delete.
+  Add to project, Files sheet (every file in the chat, "Download N files"), copy transcript, delete.
+- **Under every reply** — copy, share, read aloud (Android text-to-speech) and try again.
+- **Motion, from PebbleTube** — pages slide in with the same critically damped spring and tabs
+  fade through (old out in the first 30%); round buttons, pills and primary buttons shrink on press;
+  list items fade and slide as they enter, leave and move; pull-to-refresh on Chats and Projects;
+  the send button pops when there is something to send; the live activity line pulses.
 - **Appearance** — System / Light / Dark, pitch black for OLED, seven accents that tint the whole
   Pebble palette, OneGit Sans throughout.
 - **Retry**, copy transcript, stop generating.
@@ -106,7 +111,8 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 | Chat search, star, rename, delete | Yes |
 | Connectors / MCP — list, add by URL, remove | Yes (Settings → Connectors); OAuth sign-in on claude.ai |
 | Account page, plan and usage windows | Yes (Settings → Account, Plan & usage) |
-| Chat menu: pin, share, rename, outline, find in chat, files sheet | Yes |
+| Chat menu: pin, share, rename, outline, find in chat, add to project, files sheet | Yes |
+| Read aloud (TTS), copy/share a reply, try again | Yes |
 | Memory, styles, skills, interactive apps | No |
 | Android app integrations (messages, calendar, alarms, maps…) | No |
 | Multiple accounts, shared chats, monthly recap, widgets | No |

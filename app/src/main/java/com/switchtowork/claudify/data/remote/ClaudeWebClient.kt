@@ -243,12 +243,18 @@ class ClaudeWebClient(
             obj?.str("uuid") ?: uuid
         }
 
-    suspend fun updateConversation(uuid: String, name: String? = null, starred: Boolean? = null) {
+    suspend fun updateConversation(
+        uuid: String,
+        name: String? = null,
+        starred: Boolean? = null,
+        projectUuid: String? = null,
+    ) {
         withContext(Dispatchers.IO) {
             val payload =
                 buildJsonObject {
                     if (name != null) put("name", name)
                     if (starred != null) put("is_starred", starred)
+                    if (projectUuid != null) put("project_uuid", projectUuid)
                 }
             execute(
                 Request.Builder()

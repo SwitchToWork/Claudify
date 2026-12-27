@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 
 data class ChatsUiState(
     val loading: Boolean = true,
+    val refreshing: Boolean = false,
     val chats: List<ConversationSummary> = emptyList(),
     val error: String? = null,
     val query: String = "",
@@ -23,10 +24,12 @@ class ChatsViewModel(private val repo: ChatRepository) : ViewModel() {
 
     fun refresh() {
         viewModelScope.launch {
-            state = state.copy(loading = state.chats.isEmpty(), error = null)
+            state = state.copy(loading = state.chats.isEmpty(), refreshing = true, error = null)
             runCatching { repo.listConversations(limit = 80) }
-                .onSuccess { list -> state = state.copy(loading = false, chats = list) }
-                .onFailure { e -> state = state.copy(loading = false, error = e.message ?: "Could not load your chats.") }
+                .onSuccess { list -> state = state.copy(loading = false, refreshing = false, chats = list) }
+                .onFailure { e ->
+                    state = state.copy(loading = false, refreshing = false, error = e.message ?: "Could not load your chats.")
+                }
         }
     }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -158,13 +159,15 @@ fun PebbleRoundButton(
 ) {
     val pal = pebble
     val bg by animateColorAsState(if (filled) pal.accent else pal.card, tween(180), label = "roundBg")
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(size)
+            .pressScale(interaction)
             .shadow(if (filled) 0.dp else 2.dp, CircleShape)
             .clip(CircleShape)
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
@@ -319,11 +322,13 @@ fun PebblePill(
     val pal = pebble
     val bg by animateColorAsState(if (selected) pal.accent else pal.chip, tween(180), label = "pillBg")
     val fg by animateColorAsState(if (selected) pal.onAccent else pal.ink, tween(180), label = "pillFg")
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
+            .pressScale(interaction)
             .clip(RoundedCornerShape(PebbleDim.pill))
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -495,13 +500,15 @@ fun PebblePrimaryButton(
     icon: ImageVector? = null,
 ) {
     val pal = pebble
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
+            .pressScale(interaction)
             .clip(RoundedCornerShape(PebbleDim.pill))
             .background(if (enabled) pal.accent else pal.hair)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {

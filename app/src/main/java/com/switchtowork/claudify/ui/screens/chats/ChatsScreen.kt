@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +56,7 @@ import com.switchtowork.claudify.ui.pebble.pebble
 
 private val bucketOrder = listOf("Today", "Yesterday", "Previous 7 days", "Previous 30 days", "Older")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsScreen(
     onOpenChat: (String) -> Unit,
@@ -117,6 +120,11 @@ fun ChatsScreen(
                 }
             }
 
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
             when {
                 state.loading && state.chats.isEmpty() -> {
                     Column(
@@ -165,7 +173,7 @@ fun ChatsScreen(
                         sections.forEach { (bucket, chats) ->
                             item(key = "h-$bucket") { PebbleSectionLabel(bucket) }
                             item(key = "c-$bucket") {
-                                PebbleCard {
+                                PebbleCard(modifier = Modifier.animateItem()) {
                                     chats.forEachIndexed { index, chat ->
                                         if (index > 0) PebbleDivider(startInset = PebbleDim.cardPad)
                                         ChatRow(
@@ -180,6 +188,7 @@ fun ChatsScreen(
                         item { NavBarSpacer() }
                     }
                 }
+            }
             }
         }
     }

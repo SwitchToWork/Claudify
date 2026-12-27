@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +51,7 @@ import kotlinx.coroutines.launch
 
 data class ProjectsUiState(
     val loading: Boolean = true,
+    val refreshing: Boolean = false,
     val projects: List<Project> = emptyList(),
     val error: String? = null,
 )
@@ -59,10 +62,12 @@ class ProjectsViewModel(private val repo: ProjectsRepository) : ViewModel() {
 
     fun refresh() {
         viewModelScope.launch {
-            state = state.copy(loading = state.projects.isEmpty(), error = null)
+            state = state.copy(loading = state.projects.isEmpty(), refreshing = true, error = null)
             runCatching { repo.list() }
-                .onSuccess { list -> state = state.copy(loading = false, projects = list) }
-                .onFailure { e -> state = state.copy(loading = false, error = e.message ?: "Could not load your projects.") }
+                .onSuccess { list -> state = state.copy(loading = false, refreshing = false, projects = list) }
+                .onFailure { e ->
+                    state = state.copy(loading = false, refreshing = false, error = e.message ?: "Could not load your projects.")
+                }
         }
     }
 
@@ -86,6 +91,7 @@ class ProjectsViewModel(private val repo: ProjectsRepository) : ViewModel() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectsScreen(
     onOpenProject: (String) -> Unit,
@@ -116,6 +122,11 @@ fun ProjectsScreen(
                 },
             )
 
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
             when {
                 state.loading && state.projects.isEmpty() -> {
                     Column(Modifier.padding(horizontal = PebbleDim.gutter, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -151,7 +162,7 @@ fun ProjectsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(state.projects, key = { it.uuid }) { project ->
-                            PebbleCard {
+                            PebbleCard(modifier = Modifier.animateItem()) {
                                 PebbleNavRow(
                                     title = project.name.ifBlank { "Untitled project" },
                                     subtitle = project.description?.takeIf { it.isNotBlank() } ?: "No description",
@@ -168,6 +179,7 @@ fun ProjectsScreen(
                         item { NavBarSpacer() }
                     }
                 }
+            }
             }
         }
     }

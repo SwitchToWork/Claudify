@@ -1,6 +1,12 @@
 package com.switchtowork.claudify.ui.nav
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -27,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -36,6 +43,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.switchtowork.claudify.di.AppGraph
 import com.switchtowork.claudify.ui.pebble.PebbleDim
+import com.switchtowork.claudify.ui.pebble.PebbleMotion
 import com.switchtowork.claudify.ui.pebble.PebbleType
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
@@ -75,6 +83,28 @@ fun ClaudifyNav(graph: AppGraph) {
         NavHost(
             navController = nav,
             startDestination = if (graph.settings.isSignedIn) ROUTE_CHATS else ROUTE_SIGN_IN,
+            // PebbleTube's transitions: a page slides in from the edge over the page it came from,
+            // and a switch between the three tabs is a fade-through (old out in the first 30%).
+            enterTransition = {
+                if (isTabSwitch()) fadeIn(PebbleMotion.TabFadeIn) else slideIntoContainer(SlideDirection.Start, PebbleMotion.PageSlide)
+            },
+            exitTransition = {
+                if (isTabSwitch()) {
+                    fadeOut(PebbleMotion.TabFadeOut)
+                } else {
+                    slideOutOfContainer(SlideDirection.Start, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE }
+                }
+            },
+            popEnterTransition = {
+                if (isTabSwitch()) {
+                    fadeIn(PebbleMotion.TabFadeIn)
+                } else {
+                    slideIntoContainer(SlideDirection.End, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE }
+                }
+            },
+            popExitTransition = {
+                if (isTabSwitch()) fadeOut(PebbleMotion.TabFadeOut) else slideOutOfContainer(SlideDirection.End, PebbleMotion.PageSlide)
+            },
         ) {
             composable(ROUTE_SIGN_IN) {
                 SignInScreen(
@@ -213,6 +243,14 @@ fun ClaudifyNav(graph: AppGraph) {
     }
 }
 
+private const val UNDERNEATH_SHARE = 4
+
+private val tabRoutes = setOf(ROUTE_CHATS, ROUTE_PROJECTS, ROUTE_SETTINGS)
+
+/** A switch between the three top-level tabs fades through; every other move is a page slide. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
+    initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
+
 private data class NavTab(
     val route: String,
     val label: String,
@@ -251,8 +289,8 @@ private fun ClaudifyBottomBar(
         ) {
             tabs.forEach { tab ->
                 val selected = current == tab.route
-                val bg by animateColorAsState(if (selected) pal.accent else Color.Transparent, tween(240), label = "tabBg")
-                val fg by animateColorAsState(if (selected) pal.onAccent else pal.muted, tween(240), label = "tabFg")
+                val bg by animateColorAsState(if (selected) pal.accent else Color.Transparent, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow), label = "tabBg")
+                val fg by animateColorAsState(if (selected) pal.onAccent else pal.muted, tween(180), label = "tabFg")
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(PebbleDim.pill))

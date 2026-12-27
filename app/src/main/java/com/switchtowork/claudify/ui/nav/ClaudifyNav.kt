@@ -1,12 +1,11 @@
 package com.switchtowork.claudify.ui.nav
 
-import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,18 +24,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -47,9 +53,9 @@ import com.switchtowork.claudify.di.AppGraph
 import com.switchtowork.claudify.ui.pebble.PebbleDim
 import com.switchtowork.claudify.ui.pebble.PebbleMotion
 import com.switchtowork.claudify.ui.pebble.PebbleType
-import com.switchtowork.claudify.ui.pebble.pressScale
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
+import com.switchtowork.claudify.ui.pebble.pressScale
 import com.switchtowork.claudify.ui.screens.about.AboutScreen
 import com.switchtowork.claudify.ui.screens.about.DeveloperScreen
 import com.switchtowork.claudify.ui.screens.account.AccountScreen
@@ -72,12 +78,13 @@ import com.switchtowork.claudify.ui.screens.whatsnew.WhatsNewScreen
 
 private const val ROUTE_SIGN_IN = "signin"
 private const val ROUTE_WEB_LOGIN = "web_login"
-private const val ROUTE_CHATS = "chats"
+
+/** The single destination that holds the three tabs. Tabs are not routes: the shell swaps them. */
+private const val ROUTE_HOME = "home"
+
 private const val ROUTE_CHAT = "chat/{uuid}"
-private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PROJECT = "project/{uuid}"
 private const val ROUTE_ARTIFACT = "artifact/{id}"
-private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_ACCOUNT = "account"
 private const val ROUTE_PLAN = "plan"
 private const val ROUTE_CONNECTORS = "connectors"
@@ -89,221 +96,272 @@ private const val ROUTE_DEVELOPER = "developer"
 private const val ROUTE_UPDATE = "update"
 private const val ROUTE_WHATS_NEW = "whats_new"
 
+/** Tab ids, in the order of the bottom bar. */
+private const val TAB_CHATS = "tab_chats"
+private const val TAB_PROJECTS = "tab_projects"
+private const val TAB_SETTINGS = "tab_settings"
+
+private val tabRoutes = listOf(TAB_CHATS, TAB_PROJECTS, TAB_SETTINGS)
+
 @Composable
 fun ClaudifyNav(graph: AppGraph) {
     val nav = rememberNavController()
     val backStackEntry by nav.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route.orEmpty()
-    val showBar = route == ROUTE_CHATS || route == ROUTE_PROJECTS || route == ROUTE_SETTINGS
 
-    // The What's New page opens once, the first time a new build lands on the chat list.
+    // The What's New page opens once, the first time a new build lands on the home shell.
     LaunchedEffect(route) {
-        if (route == ROUTE_CHATS && graph.settings.needsWhatsNew()) {
+        if (route == ROUTE_HOME && graph.settings.needsWhatsNew()) {
             nav.navigate(ROUTE_WHATS_NEW) { launchSingleTop = true }
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        NavHost(
-            navController = nav,
-            startDestination = if (graph.settings.isSignedIn) ROUTE_CHATS else ROUTE_SIGN_IN,
-            // PebbleTube's transitions: a page slides in from the edge over the page it came from,
-            // and a switch between the three tabs is a fade-through (old out in the first 30%).
-            enterTransition = {
-                if (isTabSwitch()) fadeIn(tween(TAB_FADE_IN_MS)) else slideIntoContainer(SlideDirection.Start, PebbleMotion.PageSlide)
-            },
-            exitTransition = {
-                if (isTabSwitch()) {
-                    fadeOut(tween(TAB_FADE_OUT_MS))
-                } else {
-                    slideOutOfContainer(SlideDirection.Start, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE }
-                }
-            },
-            popEnterTransition = {
-                if (isTabSwitch()) {
-                    fadeIn(tween(TAB_FADE_IN_MS))
-                } else {
-                    slideIntoContainer(SlideDirection.End, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE }
-                }
-            },
-            popExitTransition = {
-                if (isTabSwitch()) fadeOut(tween(TAB_FADE_OUT_MS)) else slideOutOfContainer(SlideDirection.End, PebbleMotion.PageSlide)
-            },
-        ) {
-            composable(ROUTE_SIGN_IN) {
-                SignInScreen(
-                    onDone = {
-                        nav.navigate(ROUTE_CHATS) {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                    onOpenWebLogin = { nav.navigate(ROUTE_WEB_LOGIN) },
-                )
-            }
-
-            // claude.ai's own login page in a WebView: the session cookie is read from the
-            // WebView's jar once the page is back on claude.ai, then confirmed and saved.
-            composable(ROUTE_WEB_LOGIN) {
-                WebLoginScreen(
-                    onBack = { nav.popBackStack() },
-                    onSignedIn = {
-                        nav.navigate(ROUTE_CHATS) {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                )
-            }
-
-            composable(ROUTE_CHATS) {
-                ChatsScreen(
-                    onOpenChat = { id -> nav.navigate("chat/$id") },
-                    onNewChat = { nav.navigate("chat/new") },
-                )
-            }
-
-            composable(
-                route = ROUTE_CHAT,
-                arguments = listOf(navArgument("uuid") { type = NavType.StringType }),
-            ) { entry ->
-                val uuid = entry.arguments?.getString("uuid")
-                val vm: ChatViewModel =
-                    viewModel(
-                        factory =
-                            viewModelFactory {
-                                initializer { ChatViewModel(graph.chats, graph.settings, uuid) }
-                            },
-                    )
-                ChatScreen(
-                    vm = vm,
-                    onBack = { nav.popBackStack() },
-                    onOpenArtifact = { id -> nav.navigate("artifact/$id") },
-                    onNewChat = {
-                        val currentId = entry.destination.id
-                        nav.navigate("chat/new") {
-                            popUpTo(currentId) { inclusive = true }
-                        }
-                    },
-                )
-            }
-
-            composable(ROUTE_PROJECTS) {
-                ProjectsScreen(onOpenProject = { id -> nav.navigate("project/$id") })
-            }
-
-            composable(
-                route = ROUTE_PROJECT,
-                arguments = listOf(navArgument("uuid") { type = NavType.StringType }),
-            ) { entry ->
-                ProjectScreen(
-                    uuid = entry.arguments?.getString("uuid").orEmpty(),
-                    onBack = { nav.popBackStack() },
-                    onOpenChat = { id -> nav.navigate("chat/$id") },
-                )
-            }
-
-            composable(
-                route = ROUTE_ARTIFACT,
-                arguments = listOf(navArgument("id") { type = NavType.StringType }),
-            ) { entry ->
-                ArtifactScreen(
-                    id = entry.arguments?.getString("id").orEmpty(),
-                    onBack = { nav.popBackStack() },
-                )
-            }
-
-            composable(ROUTE_SETTINGS) {
-                SettingsScreen(
-                    onSignedOut = {
-                        nav.navigate(ROUTE_SIGN_IN) {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                    onOpenAccount = { nav.navigate(ROUTE_ACCOUNT) },
-                    onOpenPlan = { nav.navigate(ROUTE_PLAN) },
-                    onOpenConnectors = { nav.navigate(ROUTE_CONNECTORS) },
-                    onOpenMemory = { nav.navigate(ROUTE_MEMORY) },
-                    onOpenStyles = { nav.navigate(ROUTE_STYLES) },
-                    onOpenSkills = { nav.navigate(ROUTE_SKILLS) },
-                    onOpenAbout = { nav.navigate(ROUTE_ABOUT) },
-                    onOpenDeveloper = { nav.navigate(ROUTE_DEVELOPER) },
-                    onOpenUpdate = { nav.navigate(ROUTE_UPDATE) },
-                    onOpenWhatsNew = { nav.navigate(ROUTE_WHATS_NEW) },
-                )
-            }
-
-            composable(ROUTE_UPDATE) { UpdateScreen(onBack = { nav.popBackStack() }) }
-
-            composable(ROUTE_WHATS_NEW) { WhatsNewScreen(onDone = { nav.popBackStack() }) }
-
-            composable(ROUTE_ABOUT) {
-                AboutScreen(
-                    onBack = { nav.popBackStack() },
-                    onOpenDeveloper = { nav.navigate(ROUTE_DEVELOPER) },
-                )
-            }
-
-            composable(ROUTE_DEVELOPER) { DeveloperScreen(onBack = { nav.popBackStack() }) }
-
-            composable(ROUTE_MEMORY) { MemoryScreen(onBack = { nav.popBackStack() }) }
-
-            composable(ROUTE_STYLES) { StylesScreen(onBack = { nav.popBackStack() }) }
-
-            composable(ROUTE_SKILLS) { SkillsScreen(onBack = { nav.popBackStack() }) }
-
-            composable(ROUTE_ACCOUNT) {
-                AccountScreen(
-                    onBack = { nav.popBackStack() },
-                    onOpenPlan = { nav.navigate(ROUTE_PLAN) },
-                    onSignedOut = {
-                        nav.navigate(ROUTE_SIGN_IN) {
-                            popUpTo(nav.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                )
-            }
-
-            composable(ROUTE_PLAN) {
-                PlanScreen(onBack = { nav.popBackStack() })
-            }
-
-            composable(ROUTE_CONNECTORS) {
-                ConnectorsScreen(onBack = { nav.popBackStack() })
-            }
-        }
-
-        if (showBar) {
-            ClaudifyBottomBar(
-                current = route,
-                onSelect = { target ->
-                    nav.navigate(target) {
-                        // Tabs always stack on Chats, so Back from any tab lands on the chat list
-                        // rather than walking through every tab visited before it.
-                        popUpTo(ROUTE_CHATS) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter),
+    NavHost(
+        navController = nav,
+        startDestination = if (graph.settings.isSignedIn) ROUTE_HOME else ROUTE_SIGN_IN,
+        // PebbleTube's page slide: the new page comes in from the edge and the old one drifts a
+        // quarter of the way out underneath. Tab switches never go through the NavHost at all.
+        enterTransition = { slideIntoContainer(SlideDirection.Start, PebbleMotion.PageSlide) },
+        exitTransition = { slideOutOfContainer(SlideDirection.Start, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE } },
+        popEnterTransition = { slideIntoContainer(SlideDirection.End, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE } },
+        popExitTransition = { slideOutOfContainer(SlideDirection.End, PebbleMotion.PageSlide) },
+    ) {
+        composable(ROUTE_SIGN_IN) {
+            SignInScreen(
+                onDone = { nav.toHome() },
+                onOpenWebLogin = { nav.navigate(ROUTE_WEB_LOGIN) },
             )
         }
+
+        // claude.ai's own login page in a WebView: the session cookie is read from the
+        // WebView's jar once the page is back on claude.ai, then confirmed and saved.
+        composable(ROUTE_WEB_LOGIN) {
+            WebLoginScreen(
+                onBack = { nav.popBackStack() },
+                onSignedIn = { nav.toHome() },
+            )
+        }
+
+        composable(ROUTE_HOME) {
+            ClaudifyHome(
+                onOpenChat = { id -> nav.navigate("chat/$id") },
+                onNewChat = { nav.navigate("chat/new") },
+                onOpenProject = { id -> nav.navigate("project/$id") },
+                onNavigate = { target -> nav.navigate(target) },
+                onSignedOut = { nav.toSignIn() },
+            )
+        }
+
+        composable(
+            route = ROUTE_CHAT,
+            arguments = listOf(navArgument("uuid") { type = NavType.StringType }),
+        ) { entry ->
+            val uuid = entry.arguments?.getString("uuid")
+            val vm: ChatViewModel =
+                viewModel(
+                    factory =
+                        viewModelFactory {
+                            initializer { ChatViewModel(graph.chats, graph.settings, uuid) }
+                        },
+                )
+            ChatScreen(
+                vm = vm,
+                onBack = { nav.popBackStack() },
+                onOpenArtifact = { id -> nav.navigate("artifact/$id") },
+                onNewChat = {
+                    val currentId = entry.destination.id
+                    nav.navigate("chat/new") {
+                        popUpTo(currentId) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = ROUTE_PROJECT,
+            arguments = listOf(navArgument("uuid") { type = NavType.StringType }),
+        ) { entry ->
+            ProjectScreen(
+                uuid = entry.arguments?.getString("uuid").orEmpty(),
+                onBack = { nav.popBackStack() },
+                onOpenChat = { id -> nav.navigate("chat/$id") },
+            )
+        }
+
+        composable(
+            route = ROUTE_ARTIFACT,
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) { entry ->
+            ArtifactScreen(
+                id = entry.arguments?.getString("id").orEmpty(),
+                onBack = { nav.popBackStack() },
+            )
+        }
+
+        composable(ROUTE_UPDATE) { UpdateScreen(onBack = { nav.popBackStack() }) }
+
+        composable(ROUTE_WHATS_NEW) { WhatsNewScreen(onDone = { nav.popBackStack() }) }
+
+        composable(ROUTE_ABOUT) {
+            AboutScreen(
+                onBack = { nav.popBackStack() },
+                onOpenDeveloper = { nav.navigate(ROUTE_DEVELOPER) },
+            )
+        }
+
+        composable(ROUTE_DEVELOPER) { DeveloperScreen(onBack = { nav.popBackStack() }) }
+
+        composable(ROUTE_MEMORY) { MemoryScreen(onBack = { nav.popBackStack() }) }
+
+        composable(ROUTE_STYLES) { StylesScreen(onBack = { nav.popBackStack() }) }
+
+        composable(ROUTE_SKILLS) { SkillsScreen(onBack = { nav.popBackStack() }) }
+
+        composable(ROUTE_ACCOUNT) {
+            AccountScreen(
+                onBack = { nav.popBackStack() },
+                onOpenPlan = { nav.navigate(ROUTE_PLAN) },
+                onSignedOut = { nav.toSignIn() },
+            )
+        }
+
+        composable(ROUTE_PLAN) { PlanScreen(onBack = { nav.popBackStack() }) }
+
+        composable(ROUTE_CONNECTORS) { ConnectorsScreen(onBack = { nav.popBackStack() }) }
     }
 }
 
+private fun androidx.navigation.NavHostController.toHome() {
+    navigate(ROUTE_HOME) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+private fun androidx.navigation.NavHostController.toSignIn() {
+    navigate(ROUTE_SIGN_IN) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+/**
+ * The three tabs, held alive in one place.
+ *
+ * They used to be three NavHost routes: every tap popped one screen and composed the next from
+ * scratch (lists laid out again, ViewModels asked for data again), which is what made switching
+ * stutter. Here each tab is composed the first time it is opened and then stays composed; a
+ * switch only fades the entering tab in over the one it replaces — no composition, no layout, no
+ * reload, and the old tab is still there underneath until the new one is fully drawn.
+ */
+@Composable
+private fun ClaudifyHome(
+    onOpenChat: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onOpenProject: (String) -> Unit,
+    onNavigate: (String) -> Unit,
+    onSignedOut: () -> Unit,
+) {
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    val visited = remember { mutableStateListOf(selected) }
+
+    // Back from another tab lands on Chats (index 0); back on Chats leaves the app as before.
+    BackHandler(enabled = selected != 0) { selected = 0 }
+
+    Box(Modifier.fillMaxSize()) {
+        visited.forEach { index ->
+            key(index) {
+                TabLayer(active = index == selected) {
+                    when (index) {
+                        0 -> {
+                            ChatsScreen(
+                                onOpenChat = onOpenChat,
+                                onNewChat = onNewChat,
+                                active = index == selected,
+                            )
+                        }
+                        1 -> {
+                            ProjectsScreen(
+                                onOpenProject = onOpenProject,
+                                active = index == selected,
+                            )
+                        }
+                        else -> {
+                            SettingsScreen(
+                                active = index == selected,
+                                onSignedOut = onSignedOut,
+                                onOpenAccount = { onNavigate(ROUTE_ACCOUNT) },
+                                onOpenPlan = { onNavigate(ROUTE_PLAN) },
+                                onOpenConnectors = { onNavigate(ROUTE_CONNECTORS) },
+                                onOpenMemory = { onNavigate(ROUTE_MEMORY) },
+                                onOpenStyles = { onNavigate(ROUTE_STYLES) },
+                                onOpenSkills = { onNavigate(ROUTE_SKILLS) },
+                                onOpenAbout = { onNavigate(ROUTE_ABOUT) },
+                                onOpenDeveloper = { onNavigate(ROUTE_DEVELOPER) },
+                                onOpenUpdate = { onNavigate(ROUTE_UPDATE) },
+                                onOpenWhatsNew = { onNavigate(ROUTE_WHATS_NEW) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        ClaudifyBottomBar(
+            current = tabRoutes[selected],
+            onSelect = { target ->
+                val index = tabRoutes.indexOf(target)
+                if (index >= 0 && index != selected) {
+                    selected = index
+                    if (index !in visited) visited.add(index)
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+/**
+ * One tab's layer. The tab coming in fades from 0 to 1 on top of the tab it replaces, which stays
+ * fully drawn underneath (so no frame is ever see-through); a hidden tab is opaque, out of the
+ * z-order and blind to touches, so it costs nothing to keep.
+ */
+@Composable
+private fun TabLayer(active: Boolean, content: @Composable () -> Unit) {
+    val alpha = remember { Animatable(if (active) 0f else 1f) }
+    LaunchedEffect(active) {
+        if (active) {
+            alpha.snapTo(0f)
+            alpha.animateTo(1f, tween(TAB_FADE_MS))
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .zIndex(if (active) 1f else 0f)
+            .graphicsLayer { this.alpha = alpha.value }
+            .background(pebble.bg)
+            .then(if (active) Modifier else Modifier.blockPointerInput()),
+    ) {
+        content()
+    }
+}
+
+/** A hidden tab must not receive touches meant for the visible one. */
+private fun Modifier.blockPointerInput(): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            }
+        }
+    }
+
 private const val UNDERNEATH_SHARE = 4
 
-/** Tab switches cross-fade quickly with no blank gap; pages keep PebbleTube's slide. */
-private const val TAB_FADE_IN_MS = 180
-private const val TAB_FADE_OUT_MS = 120
-
-private val tabRoutes = setOf(ROUTE_CHATS, ROUTE_PROJECTS, ROUTE_SETTINGS)
-
-/** A switch between the three top-level tabs fades through; every other move is a page slide. */
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
-    initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
+/** How long the entering tab takes to fade in over the one it replaces. */
+private const val TAB_FADE_MS = 180
 
 private data class NavTab(
     val route: String,
@@ -313,9 +371,9 @@ private data class NavTab(
 
 private val tabs =
     listOf(
-        NavTab(ROUTE_CHATS, "Chats", PebblifyIcons.Forum),
-        NavTab(ROUTE_PROJECTS, "Projects", PebblifyIcons.Folder),
-        NavTab(ROUTE_SETTINGS, "Settings", PebblifyIcons.Settings),
+        NavTab(TAB_CHATS, "Chats", PebblifyIcons.Forum),
+        NavTab(TAB_PROJECTS, "Projects", PebblifyIcons.Folder),
+        NavTab(TAB_SETTINGS, "Settings", PebblifyIcons.Settings),
     )
 
 /**

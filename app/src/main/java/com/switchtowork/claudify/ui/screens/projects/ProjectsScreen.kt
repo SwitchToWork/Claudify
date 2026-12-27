@@ -96,11 +96,12 @@ class ProjectsViewModel(private val repo: ProjectsRepository) : ViewModel() {
 @Composable
 fun ProjectsScreen(
     onOpenProject: (String) -> Unit,
+    active: Boolean = true,
 ) {
     val vm = graphViewModel { ProjectsViewModel(it.projects) }
     val state = vm.state
 
-    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(active) { if (active) vm.refresh() }
 
     var showCreate by remember { mutableStateOf(false) }
     var createStep by remember { mutableStateOf(0) }

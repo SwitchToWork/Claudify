@@ -61,12 +61,14 @@ private val bucketOrder = listOf("Today", "Yesterday", "Previous 7 days", "Previ
 fun ChatsScreen(
     onOpenChat: (String) -> Unit,
     onNewChat: () -> Unit,
+    active: Boolean = true,
 ) {
     val vm = graphViewModel { ChatsViewModel(it.chats) }
     val state = vm.state
     val pal = pebble
 
-    LaunchedEffect(Unit) { vm.refresh() }
+    // The tab stays composed; every time it comes back to the front it refreshes silently.
+    LaunchedEffect(active) { if (active) vm.refresh() }
 
     var actionChat by remember { mutableStateOf<ConversationSummary?>(null) }
     var renameChat by remember { mutableStateOf<ConversationSummary?>(null) }

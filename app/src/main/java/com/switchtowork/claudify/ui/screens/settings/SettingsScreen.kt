@@ -59,6 +59,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
+    active: Boolean = true,
     onSignedOut: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenPlan: () -> Unit,
@@ -77,7 +78,7 @@ fun SettingsScreen(
     val summaryVm = graphViewModel { SettingsSummaryViewModel(it) }
     val summary = summaryVm.summary
 
-    LaunchedEffect(Unit) { summaryVm.refresh() }
+    LaunchedEffect(active) { if (active) summaryVm.refresh() }
 
     var showModel by remember { mutableStateOf(false) }
     var showSignOut by remember { mutableStateOf(false) }

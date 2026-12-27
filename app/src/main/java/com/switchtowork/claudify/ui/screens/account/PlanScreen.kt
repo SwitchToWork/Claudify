@@ -67,7 +67,7 @@ class PlanViewModel(
     private val repo: AccountRepository,
     private val settings: SettingsStore,
 ) : ViewModel() {
-    val isWeb: Boolean = settings.authMode == AuthMode.COOKIE
+    val isWeb: Boolean get() = settings.authMode == AuthMode.COOKIE
 
     var state by mutableStateOf(PlanUiState())
         private set

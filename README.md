@@ -66,6 +66,13 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   licence and device rows.
 - **Developer page** — portrait hero, "Maintained by", name and role, owned by MockUpToAlive, the
   live channel card, bio, stack chips (Kotlin, Compose, Gradle, XML), Star / Follow / Join pills.
+- **Multiple accounts** — connect as many Claude accounts as you like (claude.ai cookies and
+  Anthropic API keys mix freely). Settings → Account lists them with the active one marked; **Add
+  account** runs the same sign-in again, **Switch** swaps the live session (chats, projects, plan,
+  connectors, memory all follow), a trash button removes a non-active one, and Sign out forgets
+  only the active account — switching to the next connected one when there is one. Each account
+  keeps its own cookie, org and (for API keys) key; a failed sign-in never touches the account
+  already connected.
 - **Settings → Account** — who is signed in: name, email, organization, plan, sign-in method, sign out.
 - **Settings → Plan & usage** — the subscription (status, renewal, billing interval) and the live
   usage windows from claude.ai's usage page: 5-hour window, weekly all-models, per-model weekly

@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import com.switchtowork.claudify.data.settings.AuthMode
 import com.switchtowork.claudify.data.settings.SettingsStore
 import com.switchtowork.claudify.ui.components.ConfirmDialog
 import com.switchtowork.claudify.ui.components.ErrorLine
+import com.switchtowork.claudify.ui.components.RowIconButton
 import com.switchtowork.claudify.ui.graphViewModel
 import com.switchtowork.claudify.ui.pebble.PebbleBadge
 import com.switchtowork.claudify.ui.pebble.PebbleCard
@@ -59,7 +61,7 @@ class AccountViewModel(
     private val repo: AccountRepository,
     private val settings: SettingsStore,
 ) : ViewModel() {
-    val isWeb: Boolean = settings.authMode == AuthMode.COOKIE
+    val isWeb: Boolean get() = settings.authMode == AuthMode.COOKIE
 
     var state by mutableStateOf(AccountUiState())
         private set
@@ -94,6 +96,7 @@ fun AccountScreen(
     onBack: () -> Unit,
     onOpenPlan: () -> Unit,
     onSignedOut: () -> Unit,
+    onAddAccount: () -> Unit,
 ) {
     val pal = pebble
     val vm = graphViewModel { AccountViewModel(it.account, it.settings) }
@@ -102,6 +105,9 @@ fun AccountScreen(
     val settings = graph.settings
 
     var showSignOut by remember { mutableStateOf(false) }
+
+    // Switching accounts swaps the live session; reload this page for the new one.
+    LaunchedEffect(settings.activeAccountId) { vm.load() }
 
     val account = state.account
     val orgUuid = settings.orgUuid
@@ -200,6 +206,47 @@ fun AccountScreen(
                     )
                 }
 
+                val accounts = settings.accounts
+                PebbleGroup(
+                    header = "Accounts",
+                    footer = "Every connected account keeps its own session. Switching changes the chats, projects, plan and connectors you see; the others stay connected.",
+                ) {
+                    accounts.forEachIndexed { index, entry ->
+                        if (index > 0) PebbleDivider(startInset = PebbleDim.cardPad)
+                        val active = entry.id == settings.activeAccountId
+                        PebbleNavRow(
+                            title = entry.label,
+                            subtitle =
+                                entry.detail.ifBlank {
+                                    if (entry.authMode == AuthMode.API_KEY) "Anthropic API key" else "claude.ai"
+                                },
+                            icon = if (entry.authMode == AuthMode.API_KEY) PebblifyIcons.Key else PebblifyIcons.Person,
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (active) {
+                                        PebbleBadge("Active", tone = PebbleTone.Accent)
+                                    } else {
+                                        RowIconButton(
+                                            icon = PebblifyIcons.Trash,
+                                            description = "Remove account",
+                                            onClick = { settings.removeAccount(entry.id) },
+                                        )
+                                        PebblePill(text = "Switch", onClick = { settings.switchTo(entry.id) })
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    if (accounts.isNotEmpty()) PebbleDivider(startInset = PebbleDim.cardPad)
+                    PebbleNavRow(
+                        title = "Add account",
+                        subtitle = "Sign in with another claude.ai account or API key",
+                        icon = PebblifyIcons.Add,
+                        chevron = true,
+                        onClick = onAddAccount,
+                    )
+                }
+
                 PebbleGroup(
                     header = "Session",
                     footer =
@@ -222,12 +269,17 @@ fun AccountScreen(
     if (showSignOut) {
         ConfirmDialog(
             title = "Sign out?",
-            message = "Claudify will forget the saved sign-in on this device.",
+            message =
+                if (settings.accounts.size > 1) {
+                    "Claudify will forget this account on this device and switch to the next connected one."
+                } else {
+                    "Claudify will forget the saved sign-in on this device."
+                },
             confirmLabel = "Sign out",
             danger = true,
             onConfirm = {
                 settings.signOut()
-                onSignedOut()
+                if (settings.isSignedIn) vm.load() else onSignedOut()
             },
             onDismiss = { showSignOut = false },
         )

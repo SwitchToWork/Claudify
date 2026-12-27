@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.switchtowork.claudify.data.model.ConversationSummary
 import com.switchtowork.claudify.data.model.ModelCatalog
+import com.switchtowork.claudify.ui.LocalAppGraph
 import com.switchtowork.claudify.ui.components.ConfirmDialog
 import com.switchtowork.claudify.ui.components.ErrorLine
 import com.switchtowork.claudify.ui.components.NavBarSpacer
@@ -67,8 +68,10 @@ fun ChatsScreen(
     val state = vm.state
     val pal = pebble
 
-    // The tab stays composed; every time it comes back to the front it refreshes silently.
-    LaunchedEffect(active) { if (active) vm.refresh() }
+    // The tab stays composed; every time it comes back to the front it refreshes silently, and a
+    // switch of account resets it before that.
+    val epoch = LocalAppGraph.current.settings.accountEpoch
+    LaunchedEffect(active, epoch) { if (active) vm.onTabActive(epoch) }
 
     var actionChat by remember { mutableStateOf<ConversationSummary?>(null) }
     var renameChat by remember { mutableStateOf<ConversationSummary?>(null) }

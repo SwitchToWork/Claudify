@@ -81,8 +81,14 @@ import com.switchtowork.claudify.ui.screens.signin.WebLoginScreen
 import com.switchtowork.claudify.ui.screens.update.UpdateScreen
 import com.switchtowork.claudify.ui.screens.whatsnew.WhatsNewScreen
 
-private const val ROUTE_SIGN_IN = "signin"
-private const val ROUTE_WEB_LOGIN = "web_login"
+// "add=true" is the Add-account flow from the Account page: after signing in the app pops back to
+// the accounts list instead of going home.
+private const val ROUTE_SIGN_IN = "signin?add={add}"
+private const val ROUTE_WEB_LOGIN = "web_login?add={add}"
+
+private fun signInRoute(add: Boolean = false) = "signin?add=$add"
+
+private fun webLoginRoute(add: Boolean = false) = "web_login?add=$add"
 
 /** The single destination that holds the three tabs. Tabs are not routes: the shell swaps them. */
 private const val ROUTE_HOME = "home"
@@ -123,7 +129,7 @@ fun ClaudifyNav(graph: AppGraph) {
 
     NavHost(
         navController = nav,
-        startDestination = if (graph.settings.isSignedIn) ROUTE_HOME else ROUTE_SIGN_IN,
+        startDestination = if (graph.settings.isSignedIn) ROUTE_HOME else signInRoute(false),
         // PebbleTube's page slide: the new page comes in from the edge and the old one drifts a
         // quarter of the way out underneath. Tab switches never go through the NavHost at all.
         enterTransition = { slideIntoContainer(SlideDirection.Start, PebbleMotion.PageSlide) },
@@ -131,19 +137,34 @@ fun ClaudifyNav(graph: AppGraph) {
         popEnterTransition = { slideIntoContainer(SlideDirection.End, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE } },
         popExitTransition = { slideOutOfContainer(SlideDirection.End, PebbleMotion.PageSlide) },
     ) {
-        composable(ROUTE_SIGN_IN) {
+        composable(
+            route = ROUTE_SIGN_IN,
+            arguments = listOf(navArgument("add") { type = NavType.BoolType; defaultValue = false }),
+        ) { entry ->
+            val add = entry.arguments?.getBoolean("add") ?: false
             SignInScreen(
-                onDone = { nav.toHome() },
-                onOpenWebLogin = { nav.navigate(ROUTE_WEB_LOGIN) },
+                onDone = { if (add) nav.popBackStack() else nav.toHome() },
+                onOpenWebLogin = { nav.navigate(webLoginRoute(add)) },
             )
         }
 
         // claude.ai's own login page in a WebView: the session cookie is read from the
         // WebView's jar once the page is back on claude.ai, then confirmed and saved.
-        composable(ROUTE_WEB_LOGIN) {
+        composable(
+            route = ROUTE_WEB_LOGIN,
+            arguments = listOf(navArgument("add") { type = NavType.BoolType; defaultValue = false }),
+        ) { entry ->
+            val add = entry.arguments?.getBoolean("add") ?: false
             WebLoginScreen(
                 onBack = { nav.popBackStack() },
-                onSignedIn = { nav.toHome() },
+                onSignedIn = {
+                    if (add) {
+                        // Back past the sign-in page to the Account page it was opened from.
+                        nav.popBackStack(ROUTE_SIGN_IN, inclusive = true)
+                    } else {
+                        nav.toHome()
+                    }
+                },
             )
         }
 
@@ -227,6 +248,7 @@ fun ClaudifyNav(graph: AppGraph) {
                 onBack = { nav.popBackStack() },
                 onOpenPlan = { nav.navigate(ROUTE_PLAN) },
                 onSignedOut = { nav.toSignIn() },
+                onAddAccount = { nav.navigate(signInRoute(true)) },
             )
         }
 
@@ -244,7 +266,7 @@ private fun androidx.navigation.NavHostController.toHome() {
 }
 
 private fun androidx.navigation.NavHostController.toSignIn() {
-    navigate(ROUTE_SIGN_IN) {
+    navigate(signInRoute(false)) {
         popUpTo(graph.id) { inclusive = true }
         launchSingleTop = true
     }

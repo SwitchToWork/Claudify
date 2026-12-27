@@ -22,6 +22,20 @@ class ChatsViewModel(private val repo: ChatRepository) : ViewModel() {
     var state by mutableStateOf(ChatsUiState())
         private set
 
+    private var accountEpoch = -1
+
+    /**
+     * Called when the tab comes to the front. A different account (new [epoch]) starts from a clean
+     * slate so the previous account's chats never flash on screen; the same one refreshes silently.
+     */
+    fun onTabActive(epoch: Int) {
+        if (epoch != accountEpoch) {
+            accountEpoch = epoch
+            state = ChatsUiState()
+        }
+        refresh()
+    }
+
     /** [user] is true only for the pull gesture: a silent refresh on returning to the tab shows no spinner. */
     fun refresh(user: Boolean = false) {
         viewModelScope.launch {

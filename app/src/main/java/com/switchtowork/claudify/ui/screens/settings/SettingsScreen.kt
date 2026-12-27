@@ -78,7 +78,8 @@ fun SettingsScreen(
     val summaryVm = graphViewModel { SettingsSummaryViewModel(it) }
     val summary = summaryVm.summary
 
-    LaunchedEffect(active) { if (active) summaryVm.refresh() }
+    val epoch = LocalAppGraph.current.settings.accountEpoch
+    LaunchedEffect(active, epoch) { if (active) summaryVm.refresh() }
 
     var showModel by remember { mutableStateOf(false) }
     var showSignOut by remember { mutableStateOf(false) }
@@ -342,7 +343,8 @@ fun SettingsScreen(
             danger = true,
             onConfirm = {
                 settings.signOut()
-                onSignedOut()
+                // With several connected accounts, signing out of one just switches to the next.
+                if (settings.isSignedIn) summaryVm.refresh() else onSignedOut()
             },
             onDismiss = { showSignOut = false },
         )

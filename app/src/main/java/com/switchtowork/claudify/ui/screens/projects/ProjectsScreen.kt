@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.switchtowork.claudify.data.model.Project
 import com.switchtowork.claudify.data.repo.ProjectsRepository
+import com.switchtowork.claudify.ui.LocalAppGraph
 import com.switchtowork.claudify.ui.components.ConfirmDialog
 import com.switchtowork.claudify.ui.components.ErrorLine
 import com.switchtowork.claudify.ui.components.NavBarSpacer
@@ -59,6 +60,17 @@ data class ProjectsUiState(
 class ProjectsViewModel(private val repo: ProjectsRepository) : ViewModel() {
     var state by mutableStateOf(ProjectsUiState())
         private set
+
+    private var accountEpoch = -1
+
+    /** Called when the tab comes to the front; a new account starts from a clean slate. */
+    fun onTabActive(epoch: Int) {
+        if (epoch != accountEpoch) {
+            accountEpoch = epoch
+            state = ProjectsUiState()
+        }
+        refresh()
+    }
 
     /** [user] is true only for the pull gesture: a silent refresh on returning to the tab shows no spinner. */
     fun refresh(user: Boolean = false) {
@@ -101,7 +113,8 @@ fun ProjectsScreen(
     val vm = graphViewModel { ProjectsViewModel(it.projects) }
     val state = vm.state
 
-    LaunchedEffect(active) { if (active) vm.refresh() }
+    val epoch = LocalAppGraph.current.settings.accountEpoch
+    LaunchedEffect(active, epoch) { if (active) vm.onTabActive(epoch) }
 
     var showCreate by remember { mutableStateOf(false) }
     var createStep by remember { mutableStateOf(0) }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.switchtowork.claudify.BuildConfig
 import com.switchtowork.claudify.data.model.ModelCatalog
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -102,6 +103,21 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_INCOGNITO, value).apply()
     }
 
+    // ── What's New ──────────────────────────────────────────────────────────
+
+    /** The version code whose What's New page was already shown. -1 until the page has run once. */
+    var whatsNewSeenCode by mutableStateOf(prefs.getInt(KEY_WHATS_NEW_SEEN, -1))
+        private set
+
+    /** True on the first launch of a new build — that is when the What's New page opens. */
+    fun needsWhatsNew(): Boolean = whatsNewSeenCode != BuildConfig.VERSION_CODE
+
+    /** Opening the page counts as having seen it, so backing out does not bring it back. */
+    fun markWhatsNewSeen() {
+        whatsNewSeenCode = BuildConfig.VERSION_CODE
+        prefs.edit().putInt(KEY_WHATS_NEW_SEEN, BuildConfig.VERSION_CODE).apply()
+    }
+
     /** Forget the account. Appearance preferences are kept: they are the listener's, not Claude's. */
     fun signOut() {
         cookie = ""
@@ -127,5 +143,6 @@ class SettingsStore(context: Context) {
         const val KEY_ORG_NAME = "org_name"
         const val KEY_DEFAULT_MODEL = "default_model"
         const val KEY_INCOGNITO = "incognito_default"
+        const val KEY_WHATS_NEW_SEEN = "whats_new_seen_code"
     }
 }

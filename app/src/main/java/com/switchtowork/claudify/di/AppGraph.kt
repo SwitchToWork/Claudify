@@ -8,6 +8,7 @@ import com.switchtowork.claudify.data.repo.AccountRepository
 import com.switchtowork.claudify.data.repo.ChatRepository
 import com.switchtowork.claudify.data.repo.LocalChatStore
 import com.switchtowork.claudify.data.repo.ProjectsRepository
+import com.switchtowork.claudify.data.update.UpdateRepository
 import com.switchtowork.claudify.data.settings.AuthMode
 import com.switchtowork.claudify.data.settings.SettingsStore
 import okhttp3.OkHttpClient
@@ -32,6 +33,7 @@ class AppGraph(context: Context) {
     val chats = ChatRepository(settings, web, api, local)
     val projects = ProjectsRepository(settings, web)
     val account = AccountRepository(settings, web)
+    val updates = UpdateRepository(context.applicationContext, http)
 
     /** Validates the pasted cookie against claude.ai and remembers the organization it can chat in. */
     suspend fun signInWithCookie(raw: String) {

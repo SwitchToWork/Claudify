@@ -1,0 +1,23 @@
+# 1.0.0
+DATE: 2026-12-27
+
+## Chat
+
+- **Streaming replies in Claude's own markdown.** Headings, lists, quotes, code blocks with a copy button, and a collapsible Thinking panel.
+- **Artifacts with a live preview.** HTML and SVG render in a WebView, Markdown and code get their own view, and every artifact can be copied or downloaded.
+- **Every file type.** Text files go inline; images, PDFs and zips are uploaded so Claude gets the real bytes — and files Claude shares come back as download cards.
+- **A live line while Claude works.** Thinking, searching the web, running code, reading a file — it says what it is doing as it happens.
+
+## Your Claude account
+
+- **Sign in inside the app.** claude.ai's own login page opens in a WebView and the session cookie is picked up from it. An Anthropic API key works too.
+- **Chats, projects and settings, live.** Search, pin, rename, share, outline, find in chat, print, incognito chats, voice input and voice mode.
+- **Projects with knowledge.** Instructions, text docs, uploaded files and the project's chats.
+- **Account, Plan & usage, Connectors.** Your plan, the 5-hour and weekly usage windows, extra usage, and the MCP connectors on the account.
+- **Memory, Styles and Skills.** Read what Claude remembers and which styles and skills the account has.
+
+## Pebble
+
+- **PebbleTube's design language.** Sage pages, flat white cards, OneGit Sans, the Pebble icon set, pitch black and seven accents.
+- **PebbleTube's motion.** Page slides, tab fade-throughs, press springs and list items that fade and move.
+- **About and Developer pages.** The creator, the Telegram channel and group with live names and member counts, and the links.

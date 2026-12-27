@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,8 @@ import com.switchtowork.claudify.ui.screens.projects.ProjectsScreen
 import com.switchtowork.claudify.ui.screens.settings.SettingsScreen
 import com.switchtowork.claudify.ui.screens.signin.SignInScreen
 import com.switchtowork.claudify.ui.screens.signin.WebLoginScreen
+import com.switchtowork.claudify.ui.screens.update.UpdateScreen
+import com.switchtowork.claudify.ui.screens.whatsnew.WhatsNewScreen
 
 private const val ROUTE_SIGN_IN = "signin"
 private const val ROUTE_WEB_LOGIN = "web_login"
@@ -81,6 +84,8 @@ private const val ROUTE_STYLES = "styles"
 private const val ROUTE_SKILLS = "skills"
 private const val ROUTE_ABOUT = "about"
 private const val ROUTE_DEVELOPER = "developer"
+private const val ROUTE_UPDATE = "update"
+private const val ROUTE_WHATS_NEW = "whats_new"
 
 @Composable
 fun ClaudifyNav(graph: AppGraph) {
@@ -88,6 +93,13 @@ fun ClaudifyNav(graph: AppGraph) {
     val backStackEntry by nav.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route.orEmpty()
     val showBar = route == ROUTE_CHATS || route == ROUTE_PROJECTS || route == ROUTE_SETTINGS
+
+    // The What's New page opens once, the first time a new build lands on the chat list.
+    LaunchedEffect(route) {
+        if (route == ROUTE_CHATS && graph.settings.needsWhatsNew()) {
+            nav.navigate(ROUTE_WHATS_NEW) { launchSingleTop = true }
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         NavHost(
@@ -215,8 +227,14 @@ fun ClaudifyNav(graph: AppGraph) {
                     onOpenSkills = { nav.navigate(ROUTE_SKILLS) },
                     onOpenAbout = { nav.navigate(ROUTE_ABOUT) },
                     onOpenDeveloper = { nav.navigate(ROUTE_DEVELOPER) },
+                    onOpenUpdate = { nav.navigate(ROUTE_UPDATE) },
+                    onOpenWhatsNew = { nav.navigate(ROUTE_WHATS_NEW) },
                 )
             }
+
+            composable(ROUTE_UPDATE) { UpdateScreen(onBack = { nav.popBackStack() }) }
+
+            composable(ROUTE_WHATS_NEW) { WhatsNewScreen(onDone = { nav.popBackStack() }) }
 
             composable(ROUTE_ABOUT) {
                 AboutScreen(

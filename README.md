@@ -52,6 +52,14 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Incognito chats** — start a chat that is deleted from your Claude account when you leave it.
 - **Model picker** — Sonnet 5.6, Opus 5, Sonnet 5, Opus 4.8, Opus 4.7, Sonnet 4.6, Haiku 4.5
   (cookie mode), or the models your API key can see.
+- **What's New** — opens by itself the first time a new build runs (and from Settings → About →
+  What's new): the app mark on top, "What's new in <version>", then one card per changelog line,
+  read from `assets/changelog/v<version>.txt`. A new build needs its own changelog file.
+- **Settings → About → Update** — checks `api.github.com/repos/SwitchToWork/Claudify/releases/latest`:
+  "Update available" with fact chips (version change, APK size, date) and the release notes, or
+  "You're up to date" with the current changelog. Download fetches the APK with DownloadManager,
+  then Install opens Android's installer through a FileProvider (asks for "install unknown apps"
+  when needed). "Not now" closes the page.
 - **Settings → About Claudify** — app mark, name and version; the live Telegram channel and group cards
   (picture, name and member count read from t.me); the creator row (BonkerUnkil (Bonki), age 20 ·
   Prompt Engineering · Android Debugging · UI/UX Designer) opening the Developer page; contact,
@@ -126,6 +134,7 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 | Chat search, star, rename, delete | Yes |
 | Connectors / MCP — list, add by URL, remove | Yes (Settings → Connectors); OAuth sign-in on claude.ai |
 | Account page, plan and usage windows | Yes (Settings → Account, Plan & usage) |
+| Update page (GitHub releases, download + install) and What's New page | Yes |
 | Chat menu: pin, share, rename, outline, find in chat, add to project, files sheet | Yes |
 | Read aloud (TTS), copy/share a reply, try again | Yes |
 | Memory, styles, skills — list/read (read-only) | Yes (Settings → Capabilities); editing stays on claude.ai |

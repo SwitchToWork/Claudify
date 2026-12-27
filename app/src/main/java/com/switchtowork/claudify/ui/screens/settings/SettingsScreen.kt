@@ -68,6 +68,8 @@ fun SettingsScreen(
     onOpenSkills: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDeveloper: () -> Unit,
+    onOpenUpdate: () -> Unit,
+    onOpenWhatsNew: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val settings = graph.settings
@@ -277,6 +279,22 @@ fun SettingsScreen(
                             icon = PebblifyIcons.Person,
                             chevron = true,
                             onClick = onOpenDeveloper,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Update",
+                            subtitle = "Check GitHub for a newer build",
+                            icon = PebblifyIcons.Refresh,
+                            chevron = true,
+                            onClick = onOpenUpdate,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "What's new",
+                            subtitle = "What changed in ${BuildConfig.VERSION_NAME}",
+                            icon = PebblifyIcons.AutoAwesome,
+                            chevron = true,
+                            onClick = onOpenWhatsNew,
                         )
                         PebbleDivider(startInset = PebbleDim.cardPad)
                         PebbleNavRow(

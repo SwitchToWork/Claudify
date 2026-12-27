@@ -2,6 +2,11 @@ package com.switchtowork.claudify.data.repo
 
 import com.switchtowork.claudify.data.model.AccountDetails
 import com.switchtowork.claudify.data.model.Connector
+import com.switchtowork.claudify.data.model.MemoryDoc
+import com.switchtowork.claudify.data.model.MemorySettings
+import com.switchtowork.claudify.data.model.MemoryTopic
+import com.switchtowork.claudify.data.model.SkillItem
+import com.switchtowork.claudify.data.model.StyleItem
 import com.switchtowork.claudify.data.model.OverageInfo
 import com.switchtowork.claudify.data.model.SubscriptionInfo
 import com.switchtowork.claudify.data.model.UsageInfo
@@ -57,5 +62,35 @@ class AccountRepository(
     suspend fun deleteConnector(uuid: String) {
         requireWeb()
         web.deleteConnector(uuid)
+    }
+
+    suspend fun memorySettings(): MemorySettings {
+        requireWeb()
+        return web.getMemorySettings()
+    }
+
+    suspend fun memory(): MemoryDoc? {
+        requireWeb()
+        return web.getMemory()
+    }
+
+    suspend fun memoryTopics(): List<MemoryTopic> {
+        requireWeb()
+        return web.listMemoryTopics()
+    }
+
+    suspend fun readMemoryTopic(path: String): String? {
+        requireWeb()
+        return web.readMemoryTopic(path)
+    }
+
+    suspend fun styles(): List<StyleItem> {
+        requireWeb()
+        return web.listStyles()
+    }
+
+    suspend fun skills(): List<SkillItem> {
+        requireWeb()
+        return web.listSkills()
     }
 }

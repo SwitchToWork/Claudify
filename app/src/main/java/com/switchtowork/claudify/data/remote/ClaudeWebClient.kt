@@ -4,6 +4,11 @@ import com.switchtowork.claudify.data.model.AccountDetails
 import com.switchtowork.claudify.data.model.AccountInfo
 import com.switchtowork.claudify.data.model.Connector
 import com.switchtowork.claudify.data.model.Membership
+import com.switchtowork.claudify.data.model.MemoryDoc
+import com.switchtowork.claudify.data.model.MemorySettings
+import com.switchtowork.claudify.data.model.MemoryTopic
+import com.switchtowork.claudify.data.model.SkillItem
+import com.switchtowork.claudify.data.model.StyleItem
 import com.switchtowork.claudify.data.model.OverageInfo
 import com.switchtowork.claudify.data.model.SubscriptionInfo
 import com.switchtowork.claudify.data.model.UsageInfo
@@ -828,6 +833,130 @@ class ClaudeWebClient(
             Unit
         }
     }
+
+    // ── Memory, styles, skills ──────────────────────────────────────────────
+
+    suspend fun getMemorySettings(): MemorySettings =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching { execute(Request.Builder().url("$BASE/organizations/${org()}/memory/settings").claude().get().build()) }
+                    .getOrNull() ?: return@withContext MemorySettings()
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return@withContext MemorySettings()
+            MemorySettings(
+                enabled = root.bool("enabled_saffron") ?: false,
+                searchEnabled = root.bool("enabled_saffron_search") ?: false,
+                melange = root.bool("enabled_melange") ?: false,
+            )
+        }
+
+    /** The classic account memory: one Markdown summary of what Claude remembers. */
+    suspend fun getMemory(): MemoryDoc? =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching { execute(Request.Builder().url("$BASE/organizations/${org()}/memory").claude().get().build()) }
+                    .getOrNull() ?: return@withContext null
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return@withContext null
+            val text = root.str("memory") ?: return@withContext null
+            MemoryDoc(text = text, updatedAt = root.str("updated_at"))
+        }
+
+    /** The newer topic-based memory list (melange mode). POST with an empty JSON body. */
+    suspend fun listMemoryTopics(): List<MemoryTopic> =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching {
+                    execute(
+                        Request.Builder()
+                            .url("$BASE/organizations/${org()}/melange/list")
+                            .claude()
+                            .post("{}".toRequestBody(JSON_MEDIA))
+                            .build(),
+                    )
+                }.getOrNull() ?: return@withContext emptyList()
+            val el = runCatching { json.parseToJsonElement(body) }.getOrNull()
+            val array =
+                when (el) {
+                    is JsonArray -> el
+                    is JsonObject ->
+                        (el["memories"] as? JsonArray) ?: (el["data"] as? JsonArray) ?: (el["items"] as? JsonArray)
+                    else -> null
+                } ?: return@withContext emptyList()
+            array.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+                val path = o.str("path") ?: return@mapNotNull null
+                MemoryTopic(
+                    memoryId = o.str("memory_id") ?: path,
+                    path = path,
+                    displayName = o.str("display_name") ?: path.substringAfterLast('/'),
+                    description = o.str("description"),
+                    updatedAt = o.str("updated_at"),
+                )
+            }
+        }
+
+    suspend fun readMemoryTopic(path: String): String? =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject { put("path", path) }
+            val body =
+                runCatching {
+                    execute(
+                        Request.Builder()
+                            .url("$BASE/organizations/${org()}/melange/read")
+                            .claude()
+                            .post(payload.toString().toRequestBody(JSON_MEDIA))
+                            .build(),
+                    )
+                }.getOrNull() ?: return@withContext null
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return@withContext null
+            root.str("content") ?: root.str("text")
+        }
+
+    suspend fun listStyles(): List<StyleItem> =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching { execute(Request.Builder().url("$BASE/organizations/${org()}/styles").claude().get().build()) }
+                    .getOrNull() ?: return@withContext emptyList()
+            val el = runCatching { json.parseToJsonElement(body) }.getOrNull()
+            val array =
+                when (el) {
+                    is JsonArray -> el
+                    is JsonObject -> (el["styles"] as? JsonArray) ?: (el["data"] as? JsonArray)
+                    else -> null
+                } ?: return@withContext emptyList()
+            array.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+                val name = o.str("name") ?: return@mapNotNull null
+                StyleItem(
+                    key = o.str("key") ?: o.str("uuid") ?: name,
+                    name = name,
+                    summary = o.str("summary") ?: o.str("description"),
+                    prompt = o.str("prompt"),
+                    isDefault = o.bool("isDefault") ?: o.bool("is_default") ?: false,
+                )
+            }
+        }
+
+    suspend fun listSkills(): List<SkillItem> =
+        withContext(Dispatchers.IO) {
+            val body =
+                runCatching { execute(Request.Builder().url("$BASE/organizations/${org()}/skills/list-skills").claude().get().build()) }
+                    .getOrNull() ?: return@withContext emptyList()
+            val el = runCatching { json.parseToJsonElement(body) }.getOrNull()
+            val array =
+                when (el) {
+                    is JsonArray -> el
+                    is JsonObject -> (el["skills"] as? JsonArray) ?: (el["data"] as? JsonArray)
+                    else -> null
+                } ?: return@withContext emptyList()
+            array.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+                val name = o.str("name") ?: o.str("display_name") ?: return@mapNotNull null
+                SkillItem(
+                    id = o.str("id") ?: o.str("skill_id") ?: o.str("uuid") ?: name,
+                    name = name,
+                    description = o.str("description"),
+                    enabled = o.bool("enabled") ?: true,
+                    source = o.str("source"),
+                )
+            }
+        }
 
     companion object {
         private const val BASE = "https://claude.ai/api"

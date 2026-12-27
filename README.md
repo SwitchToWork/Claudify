@@ -40,6 +40,12 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   artifact… — and the tool chips land in the reply as each step finishes.
 - **Voice input** — the mic button opens the phone's speech recogniser and drops the words into the
   composer.
+- **Voice mode** — the waveform button in the chat top bar turns the chat into a spoken
+  conversation: what you say is sent straight away, and each finished reply is read aloud.
+- **Settings → Capabilities** — **Memory** (on/off, the summary Claude keeps, or its topic list
+  with tap-to-read), **Styles** (the chat styles on the account, default marked) and **Skills**
+  (personal skills with on/off state) — all read-only mirrors of claude.ai.
+- **Print** — the chat menu prints the whole transcript through Android's print dialog.
 - **Incognito chats** — start a chat that is deleted from your Claude account when you leave it.
 - **Model picker** — Sonnet 5.6, Opus 5, Sonnet 5, Opus 4.8, Opus 4.7, Sonnet 4.6, Haiku 4.5
   (cookie mode), or the models your API key can see.
@@ -113,7 +119,10 @@ The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 | Account page, plan and usage windows | Yes (Settings → Account, Plan & usage) |
 | Chat menu: pin, share, rename, outline, find in chat, add to project, files sheet | Yes |
 | Read aloud (TTS), copy/share a reply, try again | Yes |
-| Memory, styles, skills, interactive apps | No |
+| Memory, styles, skills — list/read (read-only) | Yes (Settings → Capabilities); editing stays on claude.ai |
+| Voice mode (spoken replies, hands-free) | Yes — waveform toggle in the chat top bar |
+| Print a chat | Yes — Android print dialog |
+| Interactive connector apps | No |
 | Android app integrations (messages, calendar, alarms, maps…) | No |
 | Multiple accounts, shared chats, monthly recap, widgets | No |
 | Themes (system / light / dark, pitch black, accents) | Yes — Pebble design system |

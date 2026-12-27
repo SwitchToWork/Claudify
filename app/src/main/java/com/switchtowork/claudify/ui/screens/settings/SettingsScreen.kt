@@ -63,6 +63,9 @@ fun SettingsScreen(
     onOpenAccount: () -> Unit,
     onOpenPlan: () -> Unit,
     onOpenConnectors: () -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenStyles: () -> Unit,
+    onOpenSkills: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val settings = graph.settings
@@ -143,6 +146,34 @@ fun SettingsScreen(
                             title = "Sign out",
                             icon = PebblifyIcons.Logout,
                             onClick = { showSignOut = true },
+                        )
+                    }
+                }
+
+                item {
+                    PebbleGroup(header = "Capabilities") {
+                        PebbleNavRow(
+                            title = "Memory",
+                            subtitle = "What Claude remembers about you",
+                            icon = PebblifyIcons.Memory,
+                            chevron = true,
+                            onClick = onOpenMemory,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Styles",
+                            subtitle = "How Claude writes — Normal, Formal, Concise…",
+                            icon = PebblifyIcons.Palette,
+                            chevron = true,
+                            onClick = onOpenStyles,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Skills",
+                            subtitle = "Reusable tasks installed on your account",
+                            icon = PebblifyIcons.Build,
+                            chevron = true,
+                            onClick = onOpenSkills,
                         )
                     }
                 }

@@ -50,6 +50,9 @@ import com.switchtowork.claudify.ui.pebble.pebble
 import com.switchtowork.claudify.ui.screens.account.AccountScreen
 import com.switchtowork.claudify.ui.screens.account.PlanScreen
 import com.switchtowork.claudify.ui.screens.artifact.ArtifactScreen
+import com.switchtowork.claudify.ui.screens.capabilities.MemoryScreen
+import com.switchtowork.claudify.ui.screens.capabilities.SkillsScreen
+import com.switchtowork.claudify.ui.screens.capabilities.StylesScreen
 import com.switchtowork.claudify.ui.screens.chat.ChatScreen
 import com.switchtowork.claudify.ui.screens.chat.ChatViewModel
 import com.switchtowork.claudify.ui.screens.chats.ChatsScreen
@@ -71,6 +74,9 @@ private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_ACCOUNT = "account"
 private const val ROUTE_PLAN = "plan"
 private const val ROUTE_CONNECTORS = "connectors"
+private const val ROUTE_MEMORY = "memory"
+private const val ROUTE_STYLES = "styles"
+private const val ROUTE_SKILLS = "skills"
 
 @Composable
 fun ClaudifyNav(graph: AppGraph) {
@@ -200,8 +206,17 @@ fun ClaudifyNav(graph: AppGraph) {
                     onOpenAccount = { nav.navigate(ROUTE_ACCOUNT) },
                     onOpenPlan = { nav.navigate(ROUTE_PLAN) },
                     onOpenConnectors = { nav.navigate(ROUTE_CONNECTORS) },
+                    onOpenMemory = { nav.navigate(ROUTE_MEMORY) },
+                    onOpenStyles = { nav.navigate(ROUTE_STYLES) },
+                    onOpenSkills = { nav.navigate(ROUTE_SKILLS) },
                 )
             }
+
+            composable(ROUTE_MEMORY) { MemoryScreen(onBack = { nav.popBackStack() }) }
+
+            composable(ROUTE_STYLES) { StylesScreen(onBack = { nav.popBackStack() }) }
+
+            composable(ROUTE_SKILLS) { SkillsScreen(onBack = { nav.popBackStack() }) }
 
             composable(ROUTE_ACCOUNT) {
                 AccountScreen(

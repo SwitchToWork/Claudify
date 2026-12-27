@@ -62,6 +62,12 @@ class Speaker(private val context: Context) {
         engine.speak(text.take(4000), TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
+    /** Stops whatever is being read, without shutting the engine down. */
+    fun stop() {
+        tts?.stop()
+        speakingId = null
+    }
+
     fun shutdown() {
         tts?.stop()
         tts?.shutdown()

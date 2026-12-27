@@ -89,6 +89,7 @@ import com.switchtowork.claudify.ui.components.SheetAction
 import com.switchtowork.claudify.ui.components.TextInputDialog
 import com.switchtowork.claudify.ui.components.MAX_ATTACHMENT_BYTES
 import com.switchtowork.claudify.ui.components.RowIconButton
+import com.switchtowork.claudify.ui.components.printChat
 import com.switchtowork.claudify.ui.components.readAttachment
 import com.switchtowork.claudify.ui.components.rememberSpeaker
 import com.switchtowork.claudify.ui.pebble.PebbleBadge
@@ -126,6 +127,8 @@ fun ChatScreen(
     var showProjects by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
     var projectsLoading by remember { mutableStateOf(false) }
+    var voiceMode by rememberSaveable { mutableStateOf(false) }
+    var spokenUuid by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val graph = LocalAppGraph.current
@@ -156,9 +159,36 @@ fun ChatScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) {
-                input = if (input.isBlank()) spoken else input.trimEnd() + " " + spoken
+                if (voiceMode) {
+                    // Voice mode: what you say is sent straight away and the reply is read back.
+                    vm.send(spoken)
+                } else {
+                    input = if (input.isBlank()) spoken else input.trimEnd() + " " + spoken
+                }
             }
         }
+
+    fun startVoice() {
+        val intent =
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Claude")
+            }
+        runCatching { voiceLauncher.launch(intent) }
+            .onFailure { vm.note("No speech recogniser is available on this phone.") }
+    }
+
+    // Voice mode reads each finished reply aloud once.
+    LaunchedEffect(state.streaming, state.messages.lastOrNull()?.uuid, voiceMode) {
+        if (!voiceMode || state.streaming) return@LaunchedEffect
+        val last = state.messages.lastOrNull() ?: return@LaunchedEffect
+        if (last.isHuman || last.uuid == spokenUuid) return@LaunchedEffect
+        val text = last.blocks.filterIsInstance<MessageBlock.Text>().joinToString("\n\n") { it.text }
+        if (text.isNotBlank()) {
+            spokenUuid = last.uuid
+            speaker.speak(last.uuid, text)
+        }
+    }
 
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.blocks?.size) {
         if (state.messages.isNotEmpty()) {
@@ -178,6 +208,17 @@ fun ChatScreen(
                 eyebrow = ModelCatalog.labelFor(state.model),
                 onBack = onBack,
                 actions = {
+                    PebbleRoundButton(
+                        icon = PebblifyIcons.Waveform,
+                        description = if (voiceMode) "Voice mode on" else "Voice mode",
+                        onClick = {
+                            voiceMode = !voiceMode
+                            if (voiceMode) startVoice() else speaker.stop()
+                        },
+                        filled = voiceMode,
+                        size = 40.dp,
+                        iconSize = 18.dp,
+                    )
                     PebbleRoundButton(PebblifyIcons.Add, "New chat", onNewChat, size = 40.dp, iconSize = 18.dp)
                     PebbleRoundButton(PebblifyIcons.More, "Chat options", { showMore = true }, size = 40.dp, iconSize = 18.dp)
                 },
@@ -287,15 +328,7 @@ fun ChatScreen(
                     input = ""
                 },
                 onStop = vm::stop,
-                onVoice = {
-                    val intent =
-                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Claude")
-                        }
-                    runCatching { voiceLauncher.launch(intent) }
-                        .onFailure { vm.note("No speech recogniser is available on this phone.") }
-                },
+                onVoice = { startVoice() },
             )
         }
     }
@@ -328,6 +361,7 @@ fun ChatScreen(
                     add(SheetAction("Conversation outline", PebblifyIcons.List) { showOutline = true })
                     add(SheetAction("Find in chat", PebblifyIcons.Search) { showOutline = true })
                     add(SheetAction("Add to project", PebblifyIcons.Folder) { showProjects = true })
+                    add(SheetAction("Print", PebblifyIcons.Article) { printChat(context, state.title, transcript(state.messages)) })
                     if (allFiles.isNotEmpty()) {
                         add(SheetAction("Files (${allFiles.size})", PebblifyIcons.Folder) { showFiles = true })
                     }

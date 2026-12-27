@@ -76,8 +76,10 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Chat menu** — Pin, Share, Rename, Conversation outline (searchable, tap to jump), Find in chat,
   Add to project, Files sheet (every file in the chat, "Download N files"), copy transcript, delete.
 - **Under every reply** — copy, share, read aloud (Android text-to-speech) and try again.
-- **Motion, from PebbleTube** — pages slide in with the same critically damped spring and tabs
-  fade through (old out in the first 30%); round buttons, pills and primary buttons shrink on press;
+- **Motion, from PebbleTube** — pages slide in with the same critically damped spring; tab switches
+  cross-fade in ~180 ms with no blank gap, on a bar of equal fixed-width slots that only recolours
+  (no re-measure mid-switch), and a tab's silent refresh on return shows no spinner; round buttons,
+  pills and primary buttons shrink on press;
   list items fade and slide as they enter, leave and move; pull-to-refresh on Chats and Projects;
   the send button pops when there is something to send; the live activity line pulses.
 - **Appearance** — System / Light / Dark, pitch black for OLED, seven accents that tint the whole

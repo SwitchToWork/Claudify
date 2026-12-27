@@ -122,7 +122,7 @@ fun ChatsScreen(
 
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
-                onRefresh = vm::refresh,
+                onRefresh = { vm.refresh(user = true) },
                 modifier = Modifier.fillMaxSize(),
             ) {
             when {

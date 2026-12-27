@@ -11,10 +11,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +51,7 @@ import com.switchtowork.claudify.di.AppGraph
 import com.switchtowork.claudify.ui.pebble.PebbleDim
 import com.switchtowork.claudify.ui.pebble.PebbleMotion
 import com.switchtowork.claudify.ui.pebble.PebbleType
+import com.switchtowork.claudify.ui.pebble.pressScale
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
 import com.switchtowork.claudify.ui.screens.about.AboutScreen
@@ -108,24 +114,24 @@ fun ClaudifyNav(graph: AppGraph) {
             // PebbleTube's transitions: a page slides in from the edge over the page it came from,
             // and a switch between the three tabs is a fade-through (old out in the first 30%).
             enterTransition = {
-                if (isTabSwitch()) fadeIn(PebbleMotion.TabFadeIn) else slideIntoContainer(SlideDirection.Start, PebbleMotion.PageSlide)
+                if (isTabSwitch()) fadeIn(tween(TAB_FADE_IN_MS)) else slideIntoContainer(SlideDirection.Start, PebbleMotion.PageSlide)
             },
             exitTransition = {
                 if (isTabSwitch()) {
-                    fadeOut(PebbleMotion.TabFadeOut)
+                    fadeOut(tween(TAB_FADE_OUT_MS))
                 } else {
                     slideOutOfContainer(SlideDirection.Start, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE }
                 }
             },
             popEnterTransition = {
                 if (isTabSwitch()) {
-                    fadeIn(PebbleMotion.TabFadeIn)
+                    fadeIn(tween(TAB_FADE_IN_MS))
                 } else {
                     slideIntoContainer(SlideDirection.End, PebbleMotion.PageSlide) { it / UNDERNEATH_SHARE }
                 }
             },
             popExitTransition = {
-                if (isTabSwitch()) fadeOut(PebbleMotion.TabFadeOut) else slideOutOfContainer(SlideDirection.End, PebbleMotion.PageSlide)
+                if (isTabSwitch()) fadeOut(tween(TAB_FADE_OUT_MS)) else slideOutOfContainer(SlideDirection.End, PebbleMotion.PageSlide)
             },
         ) {
             composable(ROUTE_SIGN_IN) {
@@ -293,6 +299,10 @@ fun ClaudifyNav(graph: AppGraph) {
 
 private const val UNDERNEATH_SHARE = 4
 
+/** Tab switches cross-fade quickly with no blank gap; pages keep PebbleTube's slide. */
+private const val TAB_FADE_IN_MS = 180
+private const val TAB_FADE_OUT_MS = 120
+
 private val tabRoutes = setOf(ROUTE_CHATS, ROUTE_PROJECTS, ROUTE_SETTINGS)
 
 /** A switch between the three top-level tabs fades through; every other move is a page slide. */
@@ -323,35 +333,39 @@ private fun ClaudifyBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val pal = pebble
+    // Equal, fixed-width slots: a tab switch only recolours two pills, so the bar never re-measures
+    // or re-lays-out mid-switch (PebbleTube's rule: set the width, do not animate it).
     Surface(
-        modifier = modifier.padding(horizontal = 24.dp, vertical = 14.dp).navigationBarsPadding(),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp).navigationBarsPadding(),
         shape = RoundedCornerShape(PebbleDim.pill),
         color = pal.card,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
     ) {
         Row(
-            Modifier.animateContentSize().padding(6.dp),
+            Modifier.fillMaxWidth().padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
                 val selected = current == tab.route
-                val bg by animateColorAsState(if (selected) pal.accent else Color.Transparent, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow), label = "tabBg")
-                val fg by animateColorAsState(if (selected) pal.onAccent else pal.muted, tween(180), label = "tabFg")
+                val bg by animateColorAsState(if (selected) pal.accent else Color.Transparent, tween(200), label = "tabBg")
+                val fg by animateColorAsState(if (selected) pal.onAccent else pal.muted, tween(160), label = "tabFg")
+                val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
+                        .weight(1f)
+                        .pressScale(interaction, pressedScale = 0.96f)
                         .clip(RoundedCornerShape(PebbleDim.pill))
                         .background(bg)
-                        .clickable { if (!selected) onSelect(tab.route) }
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                        .clickable(interactionSource = interaction, indication = null) { if (!selected) onSelect(tab.route) }
+                        .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(tab.icon, tab.label, tint = fg, modifier = Modifier.size(20.dp))
-                    if (selected) {
-                        Text(tab.label, style = PebbleType.pill, color = fg)
-                    }
+                    Icon(tab.icon, contentDescription = tab.label, tint = fg, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tab.label, style = PebbleType.pill, color = fg, maxLines = 1)
                 }
             }
         }

@@ -22,9 +22,10 @@ class ChatsViewModel(private val repo: ChatRepository) : ViewModel() {
     var state by mutableStateOf(ChatsUiState())
         private set
 
-    fun refresh() {
+    /** [user] is true only for the pull gesture: a silent refresh on returning to the tab shows no spinner. */
+    fun refresh(user: Boolean = false) {
         viewModelScope.launch {
-            state = state.copy(loading = state.chats.isEmpty(), refreshing = true, error = null)
+            state = state.copy(loading = state.chats.isEmpty(), refreshing = user, error = null)
             runCatching { repo.listConversations(limit = 80) }
                 .onSuccess { list -> state = state.copy(loading = false, refreshing = false, chats = list) }
                 .onFailure { e ->

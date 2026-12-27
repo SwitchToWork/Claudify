@@ -60,9 +60,10 @@ class ProjectsViewModel(private val repo: ProjectsRepository) : ViewModel() {
     var state by mutableStateOf(ProjectsUiState())
         private set
 
-    fun refresh() {
+    /** [user] is true only for the pull gesture: a silent refresh on returning to the tab shows no spinner. */
+    fun refresh(user: Boolean = false) {
         viewModelScope.launch {
-            state = state.copy(loading = state.projects.isEmpty(), refreshing = true, error = null)
+            state = state.copy(loading = state.projects.isEmpty(), refreshing = user, error = null)
             runCatching { repo.list() }
                 .onSuccess { list -> state = state.copy(loading = false, refreshing = false, projects = list) }
                 .onFailure { e ->
@@ -124,7 +125,7 @@ fun ProjectsScreen(
 
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
-                onRefresh = vm::refresh,
+                onRefresh = { vm.refresh(user = true) },
                 modifier = Modifier.fillMaxSize(),
             ) {
             when {

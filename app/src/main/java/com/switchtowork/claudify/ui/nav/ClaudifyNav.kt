@@ -422,9 +422,10 @@ private fun ClaudifyBottomBar(
                     animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
                     label = "tabFactor",
                 )
+                val labelStyle = PebbleType.pill
                 val labelWidth =
-                    remember(tab.label) {
-                        with(density) { textMeasurer.measure(tab.label, PebbleType.pill).size.width.toDp() }
+                    remember(tab.label, labelStyle) {
+                        with(density) { textMeasurer.measure(tab.label, labelStyle).size.width.toDp() }
                     }
                 val activeWidth = TAB_SIDE_PADDING * 2 + TAB_ICON_SIZE + TAB_LABEL_GAP + labelWidth
                 val width by animateDpAsState(

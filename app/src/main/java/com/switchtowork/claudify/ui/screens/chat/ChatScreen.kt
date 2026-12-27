@@ -133,7 +133,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val graph = LocalAppGraph.current
     val speaker = rememberSpeaker()
-    val allFiles = remember(state.messages) { state.messages.flatMap { it.files }.distinctBy { it.fileUuid } }
+    val allFiles = remember(state.messages) { state.messages.flatMap { it.files }.distinctBy { it.id } }
 
     LaunchedEffect(showProjects) {
         if (showProjects) {
@@ -531,6 +531,14 @@ private fun MessageItem(
                         else -> Unit
                     }
                 }
+                // What the user attached: the file list, shown as chips on their own message.
+                message.files.forEach { file ->
+                    PebbleBadge(
+                        text = file.name,
+                        icon = if (file.mime?.startsWith("image/") == true) PebblifyIcons.Image else PebblifyIcons.AttachFile,
+                        tone = PebbleTone.Quiet,
+                    )
+                }
             }
         }
         return
@@ -562,8 +570,8 @@ private fun MessageItem(
             message.files.forEach { file ->
                 FileCard(
                     file = file,
-                    downloading = downloading.contains(file.fileUuid),
-                    downloaded = downloaded.contains(file.fileUuid),
+                    downloading = downloading.contains(file.id),
+                    downloaded = downloaded.contains(file.id),
                     onDownload = { onDownload(file) },
                 )
             }
@@ -637,7 +645,7 @@ private fun FileCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(PebbleDim.panel))
             .background(pal.panel)
-            .clickable(enabled = !downloading, onClick = onDownload)
+            .clickable(enabled = file.downloadable && !downloading, onClick = onDownload)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -662,6 +670,7 @@ private fun FileCard(
         }
         Spacer(Modifier.width(8.dp))
         when {
+            !file.downloadable -> PebbleBadge("Sent as text", tone = PebbleTone.Quiet)
             downloading -> Text("Saving…", style = PebbleType.label, color = pal.muted)
             downloaded -> Icon(PebblifyIcons.CheckCircle, "Downloaded", tint = pal.accent, modifier = Modifier.size(22.dp))
             else -> PebbleBadge("Download", icon = PebblifyIcons.Download, tone = PebbleTone.Accent)

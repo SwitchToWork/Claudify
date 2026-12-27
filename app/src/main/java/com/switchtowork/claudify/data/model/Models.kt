@@ -42,6 +42,8 @@ data class RawMessage(
     /** The message's file records: uploads, produced files and file_deliveries. Kept raw; parsed in the repository. */
     val files: JsonElement? = null,
     @SerialName("file_deliveries") val fileDeliveries: JsonElement? = null,
+    /** Text uploads the server extracted inline (file_name, file_type, file_size, extracted_content). */
+    val attachments: JsonElement? = null,
 )
 
 @Serializable
@@ -65,7 +67,13 @@ data class ChatFile(
     /** Sandbox path of a blob file — the wiggle download endpoint needs this, not the name. */
     val path: String? = null,
     val kind: String? = null,
-)
+) {
+    /** Stable key: the file uuid when there is one, else the sandbox path, else the name. */
+    val id: String get() = fileUuid.ifBlank { path ?: name }
+
+    /** Text attachments carry neither a uuid nor a sandbox path — there is no file to download. */
+    val downloadable: Boolean get() = fileUuid.isNotBlank() || !path.isNullOrBlank()
+}
 
 /** A message as the app draws it. Serializable so API-key chats can be stored on the device. */
 @Serializable

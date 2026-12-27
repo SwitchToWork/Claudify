@@ -222,6 +222,7 @@ class ClaudeWebClient(
                             createdAt = m.str("created_at"),
                             files = m["files"],
                             fileDeliveries = m["file_deliveries"],
+                            attachments = m["attachments"],
                         )
                     },
             )

@@ -141,11 +141,23 @@ class ChatViewModel(
                 }
                 add(MessageBlock.Text(prompt))
             }
+        // Show what was attached straight away: the server's file list replaces these after the reply.
+        val localFiles =
+            pending.map { a ->
+                ChatFile(
+                    fileUuid = "",
+                    name = a.name,
+                    mime = a.mime,
+                    sizeBytes = a.size.toLong(),
+                    path = null,
+                    kind = if (a.isText) "attachment" else "blob",
+                )
+            }
         state =
             state.copy(
                 messages =
                     state.messages +
-                        ChatMessage(uuid = humanUuid, role = "human", blocks = userBlocks) +
+                        ChatMessage(uuid = humanUuid, role = "human", blocks = userBlocks, files = localFiles) +
                         ChatMessage(uuid = assistantUuid, role = "assistant"),
                 streaming = true,
                 error = null,
@@ -229,8 +241,8 @@ class ChatViewModel(
 
     /** Saves a file a reply refers to into the phone's Downloads folder. */
     fun downloadFile(context: Context, file: ChatFile) {
-        if (state.downloading.contains(file.fileUuid)) return
-        state = state.copy(downloading = state.downloading + file.fileUuid, notice = null)
+        if (state.downloading.contains(file.id)) return
+        state = state.copy(downloading = state.downloading + file.id, notice = null)
         val appContext = context.applicationContext
         viewModelScope.launch {
             runCatching {
@@ -241,14 +253,14 @@ class ChatViewModel(
             }.onSuccess { where ->
                 state =
                     state.copy(
-                        downloading = state.downloading - file.fileUuid,
-                        downloaded = state.downloaded + file.fileUuid,
+                        downloading = state.downloading - file.id,
+                        downloaded = state.downloaded + file.id,
                         notice = "Saved to $where",
                     )
             }.onFailure { e ->
                 state =
                     state.copy(
-                        downloading = state.downloading - file.fileUuid,
+                        downloading = state.downloading - file.id,
                         notice = e.message ?: "Could not download ${file.name}.",
                     )
             }

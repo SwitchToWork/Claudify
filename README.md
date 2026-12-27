@@ -30,8 +30,11 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Attachments** — any file type: text and code files are sent inline, while images, PDFs, zips and
   other binaries are uploaded to claude.ai and sent by `file_uuid` so Claude gets the real bytes.
   Pick several files at once; files up to 25 MB each.
-- **Downloads** — files Claude produces (produced files, deliveries, tool-result images) appear as
-  file cards under the reply and save to `Downloads/Claudify`; artifacts have a Download button too.
+- **Downloads** — files Claude produces appear as file cards under the reply and save to
+  `Downloads/Claudify`: produced files, `file_deliveries`, tool-result images, and the files a
+  `present_files` tool call hands over (their paths live in the conversation's outputs folder and
+  are fetched through the sandbox download endpoint). Uploaded files and text attachments show on
+  your own message; artifacts have a Download button too.
 - **Projects** — list, create, rename, delete; edit project instructions; knowledge as text
   documents **and uploaded files** (PDF, images — picked from the phone, uploaded to the project,
   listed and removable); see and start the chats that belong to a project. (claude.ai sign-in only.)

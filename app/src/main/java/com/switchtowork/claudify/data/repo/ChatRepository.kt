@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import java.util.UUID
 
@@ -122,6 +123,7 @@ class ChatRepository(
     /** Fetches a file a message refers to, from claude.ai. API-key chats carry no downloadable files. */
     suspend fun downloadFile(conversationUuid: String?, file: ChatFile): ByteArray {
         if (!isWeb) throw ClaudeException("Files from an API-key chat are not downloadable here.")
+        if (!file.downloadable) throw ClaudeException("“${file.name}” was sent as text — there is no file to download.")
         return web.downloadFile(conversationUuid, file.fileUuid, file.path, file.kind)
     }
 
@@ -197,14 +199,18 @@ private fun RawMessage.toChatMessage(): ChatMessage {
         content?.forEach { raw -> raw.toBlock()?.let { add(it) } }
         if (isEmpty() && text.isNotBlank()) add(MessageBlock.Text(text))
     }
-    // Files the message carries: uploads and produced files, deliveries, and tool-result images.
+    // Files the message carries: uploads and produced files, deliveries, text attachments,
+    // tool-result images, and the files a present_files tool call handed over (the download
+    // cards the Claude app shows — their paths live in /mnt/user-data/outputs/).
     val files = buildList {
         addAll(parseFileRefs(files))
         addAll(parseFileRefs(fileDeliveries))
+        addAll(parseAttachmentRefs(attachments))
         content?.forEach { raw ->
             if (raw.type == "tool_result") addAll(collectFileRefs(raw.content))
+            if (raw.type == "tool_use" && raw.name == "present_files") addAll(presentFilesFrom(raw.input))
         }
-    }.filter { it.fileUuid.isNotBlank() }.distinctBy { it.fileUuid }
+    }.filter { it.name.isNotBlank() }.distinctBy { it.id }
     return ChatMessage(
         uuid = uuid,
         role = if (sender == "human") "human" else "assistant",
@@ -213,6 +219,80 @@ private fun RawMessage.toChatMessage(): ChatMessage {
         files = files,
     )
 }
+
+/** Text uploads: file_name, file_type, file_size, extracted_content — no uuid, so nothing to download. */
+private fun parseAttachmentRefs(element: JsonElement?): List<ChatFile> {
+    val items =
+        when (element) {
+            is JsonArray -> element.mapNotNull { it as? JsonObject }
+            is JsonObject -> listOf(element)
+            else -> emptyList()
+        }
+    return items.mapNotNull { o ->
+        val name = o.str("file_name") ?: return@mapNotNull null
+        ChatFile(
+            fileUuid = "",
+            name = name,
+            mime = o.str("file_type"),
+            sizeBytes = (o["file_size"] as? JsonPrimitive)?.longOrNull,
+            path = null,
+            kind = "attachment",
+        )
+    }
+}
+
+/**
+ * The files a present_files tool call hands the user. The input carries file paths in the
+ * conversation's outputs folder (e.g. /mnt/user-data/outputs/report.xlsx); there is no file_uuid,
+ * so the download goes through the sandbox's wiggle download-file endpoint with that path.
+ */
+private fun presentFilesFrom(input: JsonObject?): List<ChatFile> {
+    if (input == null) return emptyList()
+    val paths = buildList {
+        (input["filepaths"] as? JsonArray)?.forEach { el -> (el as? JsonPrimitive)?.contentOrNull?.let { add(it) } }
+        (input["paths"] as? JsonArray)?.forEach { el -> (el as? JsonPrimitive)?.contentOrNull?.let { add(it) } }
+        (input["files"] as? JsonArray)?.forEach { el ->
+            when (el) {
+                is JsonPrimitive -> el.contentOrNull?.let { add(it) }
+                is JsonObject -> (el.str("path") ?: el.str("filepath"))?.let { add(it) }
+                else -> Unit
+            }
+        }
+    }
+    return paths.filter { it.isNotBlank() }.map { path ->
+        val name = path.substringAfterLast('/').ifBlank { "file" }
+        ChatFile(
+            fileUuid = "",
+            name = name,
+            mime = mimeFromName(name),
+            sizeBytes = null,
+            path = path,
+            kind = "blob",
+        )
+    }
+}
+
+private fun mimeFromName(name: String): String? =
+    when (name.substringAfterLast('.', "").lowercase()) {
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "pdf" -> "application/pdf"
+        "zip" -> "application/zip"
+        "txt" -> "text/plain"
+        "md" -> "text/markdown"
+        "csv" -> "text/csv"
+        "json" -> "application/json"
+        "html" -> "text/html"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "py" -> "text/x-python"
+        "js" -> "text/javascript"
+        "kt" -> "text/x-kotlin"
+        "sh" -> "application/x-sh"
+        else -> null
+    }
 
 /** A file record (or array of them) as claude.ai writes it on a message. */
 private fun parseFileRefs(element: JsonElement?): List<ChatFile> {

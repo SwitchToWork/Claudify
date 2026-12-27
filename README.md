@@ -76,6 +76,9 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Chat menu** — Pin, Share, Rename, Conversation outline (searchable, tap to jump), Find in chat,
   Add to project, Files sheet (every file in the chat, "Download N files"), copy transcript, delete.
 - **Under every reply** — copy, share, read aloud (Android text-to-speech) and try again.
+- **Polish** — memoised chat filtering/bucketing (no re-walk per keystroke), the chat follows a
+  streaming reply only while you're at the bottom (instant scroll while text pours in, animated
+  when it ends), predictive back on Android 13+, an Android 12+ splash in the page colour.
 - **Motion, from PebbleTube** — pages slide in with the same critically damped spring; the three
   tabs live in one home shell and are kept composed once opened, so a switch only fades the
   entering tab in over the old one (~180 ms) — no recomposition, no re-layout, no reload, scroll

@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -190,9 +191,33 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.blocks?.size) {
-        if (state.messages.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(state.messages.lastIndex) }
+    // True while the reader is at (or one row from) the bottom of the chat. While streaming the
+    // list only follows when this holds, so scrolling up to read is never yanked back down.
+    val followingTail by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 2
+        }
+    }
+    val tailLength =
+        state.messages.lastOrNull()?.blocks?.sumOf { block ->
+            when (block) {
+                is MessageBlock.Text -> block.text.length
+                is MessageBlock.Thinking -> block.text.length
+                else -> 0
+            }
+        } ?: 0
+
+    LaunchedEffect(state.messages.size, tailLength, state.streaming) {
+        if (state.messages.isEmpty() || !followingTail) return@LaunchedEffect
+        runCatching {
+            if (state.streaming) {
+                // Instant while text pours in: an animation restarted on every delta would stutter.
+                listState.scrollToItem(state.messages.lastIndex)
+            } else {
+                listState.animateScrollToItem(state.messages.lastIndex)
+            }
         }
     }
 

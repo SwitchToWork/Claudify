@@ -75,16 +75,21 @@ fun ChatsScreen(
     var deleteChat by remember { mutableStateOf<ConversationSummary?>(null) }
 
     val query = state.query.trim()
-    val filtered =
-        state.chats
-            .filter { !state.starredOnly || it.isStarred }
-            .filter {
-                query.isEmpty() ||
-                    it.name.contains(query, ignoreCase = true) ||
-                    (it.summary ?: "").contains(query, ignoreCase = true)
-            }
-    val grouped = filtered.groupBy { dayBucket(it.updatedAt) }
-    val sections = bucketOrder.mapNotNull { bucket -> grouped[bucket]?.let { bucket to it } }
+    // Filtering and day-bucketing only run when the data, the query or the filter changes — not on
+    // every recomposition (each keystroke used to re-walk the whole list three times).
+    val sections =
+        remember(state.chats, query, state.starredOnly) {
+            val filtered =
+                state.chats
+                    .filter { !state.starredOnly || it.isStarred }
+                    .filter {
+                        query.isEmpty() ||
+                            it.name.contains(query, ignoreCase = true) ||
+                            (it.summary ?: "").contains(query, ignoreCase = true)
+                    }
+            val grouped = filtered.groupBy { dayBucket(it.updatedAt) }
+            bucketOrder.mapNotNull { bucket -> grouped[bucket]?.let { bucket to it } }
+        }
 
     PebblePage {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {

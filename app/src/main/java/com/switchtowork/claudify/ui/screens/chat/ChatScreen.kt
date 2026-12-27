@@ -876,14 +876,17 @@ private fun ChatComposer(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.Bottom) {
+        // Every control in the composer shares one centre line: the attach pill inside the field, the
+        // field itself, the mic and the send button. Bottom-alignment put the 40/44/48dp circles at
+        // different heights, which is why the icons looked staggered.
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(28.dp))
                     .background(pal.card)
                     .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 PebbleRoundButton(
                     icon = PebblifyIcons.AttachFile,

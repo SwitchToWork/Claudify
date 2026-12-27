@@ -2,10 +2,10 @@ package com.switchtowork.claudify.ui.nav
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +13,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -33,12 +36,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -379,8 +384,12 @@ private val tabs =
     )
 
 /**
- * Pebble's floating tab bar: one pill over the page, and a single highlight that travels between
- * tabs — the chosen tab is the accent fill with its name showing, the others are bare icons.
+ * Pebble's floating tab bar, animated the way PebbleGram animates its bottom tabs (MainTabsV2Helper):
+ *
+ * - the chosen tab is a pill holding icon + label, the rest are icon-only and [INACTIVE_TAB_WIDTH] wide;
+ * - the pill's width animates to fit its label and back, so the bar's own width follows the tab rects;
+ * - the label and the wash fade in on the same factor while the pill scales in from 90% width;
+ * - the wash is the accent at 16% (PebbleNavigation.INDICATOR_ALPHA), so the ink stays readable.
  */
 @Composable
 private fun ClaudifyBottomBar(
@@ -389,9 +398,9 @@ private fun ClaudifyBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val pal = pebble
-    // The bar hugs its tabs exactly as before: the active tab is the accent pill with its label,
-    // the others are bare icons. Widths are set per state rather than animated (no animateContentSize),
-    // so a switch lays the bar out once instead of re-measuring every frame.
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+
     Surface(
         modifier = modifier.padding(horizontal = 24.dp, vertical = 14.dp).navigationBarsPadding(),
         shape = RoundedCornerShape(PebbleDim.pill),
@@ -406,25 +415,64 @@ private fun ClaudifyBottomBar(
         ) {
             tabs.forEach { tab ->
                 val selected = current == tab.route
-                val bg by animateColorAsState(if (selected) pal.accent else Color.Transparent, tween(200), label = "tabBg")
-                val fg by animateColorAsState(if (selected) pal.onAccent else pal.muted, tween(160), label = "tabFg")
+                // One factor drives the label, the wash and the appear-scale; the width has its own
+                // dp animation with the same curve so the pill and its content move together.
+                val factor by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f,
+                    animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
+                    label = "tabFactor",
+                )
+                val labelWidth =
+                    remember(tab.label) {
+                        with(density) { textMeasurer.measure(tab.label, PebbleType.pill).size.width.toDp() }
+                    }
+                val activeWidth = TAB_SIDE_PADDING * 2 + TAB_ICON_SIZE + TAB_LABEL_GAP + labelWidth
+                val width by animateDpAsState(
+                    targetValue = if (selected) activeWidth else INACTIVE_TAB_WIDTH,
+                    animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
+                    label = "tabWidth",
+                )
                 val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
+                        .width(width)
+                        .height(TAB_HEIGHT)
                         .pressScale(interaction, pressedScale = 0.96f)
+                        .graphicsLayer { scaleX = lerp(TAB_PILL_APPEAR_SCALE, 1f, factor) }
                         .clip(RoundedCornerShape(PebbleDim.pill))
-                        .background(bg)
-                        .clickable(interactionSource = interaction, indication = null) { if (!selected) onSelect(tab.route) }
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                        .background(pal.accent.copy(alpha = TAB_WASH_ALPHA * factor))
+                        .clickable(interactionSource = interaction, indication = null) { if (!selected) onSelect(tab.route) },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(tab.icon, contentDescription = tab.label, tint = fg, modifier = Modifier.size(20.dp))
-                    if (selected) {
-                        Text(tab.label, style = PebbleType.pill, color = fg)
+                    Icon(
+                        tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) pal.accentDeep else pal.muted,
+                        modifier = Modifier.size(TAB_ICON_SIZE),
+                    )
+                    if (factor > 0.01f) {
+                        Spacer(Modifier.width(TAB_LABEL_GAP * factor))
+                        Text(
+                            text = tab.label,
+                            style = PebbleType.pill,
+                            color = pal.accentDeep,
+                            maxLines = 1,
+                            modifier = Modifier.graphicsLayer { alpha = factor },
+                        )
                     }
                 }
             }
         }
     }
 }
+
+// PebbleGram's bottom-tab numbers (MainTabsV2Helper / PebbleNavigation).
+private val INACTIVE_TAB_WIDTH = 52.dp
+private val TAB_HEIGHT = 44.dp
+private val TAB_ICON_SIZE = 24.dp
+private val TAB_LABEL_GAP = 6.dp
+private val TAB_SIDE_PADDING = 16.dp
+private const val TAB_WASH_ALPHA = 0.16f
+private const val TAB_PILL_APPEAR_SCALE = 0.9f
+private const val TAB_ANIM_MS = 220

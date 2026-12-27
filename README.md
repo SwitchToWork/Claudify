@@ -79,9 +79,10 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Motion, from PebbleTube** — pages slide in with the same critically damped spring; the three
   tabs live in one home shell and are kept composed once opened, so a switch only fades the
   entering tab in over the old one (~180 ms) — no recomposition, no re-layout, no reload, scroll
-  positions kept; the floating pill bar keeps its hugging shape (active tab = accent pill + label,
-  others icon-only) with the width set per state instead of animated; round buttons, pills and
-  primary buttons shrink on press;
+  positions kept; the floating pill bar keeps its hugging shape and animates its tabs the PebbleGram way
+  (MainTabsV2Helper): the chosen tab's pill width animates to fit icon + label, the label and the
+  16% accent wash fade in on the same factor, the pill scales in from 90% width; round buttons,
+  pills and primary buttons shrink on press;
   list items fade and slide as they enter, leave and move; pull-to-refresh on Chats and Projects;
   the send button pops when there is something to send; the live activity line pulses.
 - **Appearance** — System / Light / Dark, pitch black for OLED, seven accents that tint the whole

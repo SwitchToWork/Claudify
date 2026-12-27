@@ -47,6 +47,8 @@ import com.switchtowork.claudify.ui.pebble.PebbleMotion
 import com.switchtowork.claudify.ui.pebble.PebbleType
 import com.switchtowork.claudify.ui.pebble.PebblifyIcons
 import com.switchtowork.claudify.ui.pebble.pebble
+import com.switchtowork.claudify.ui.screens.about.AboutScreen
+import com.switchtowork.claudify.ui.screens.about.DeveloperScreen
 import com.switchtowork.claudify.ui.screens.account.AccountScreen
 import com.switchtowork.claudify.ui.screens.account.PlanScreen
 import com.switchtowork.claudify.ui.screens.artifact.ArtifactScreen
@@ -77,6 +79,8 @@ private const val ROUTE_CONNECTORS = "connectors"
 private const val ROUTE_MEMORY = "memory"
 private const val ROUTE_STYLES = "styles"
 private const val ROUTE_SKILLS = "skills"
+private const val ROUTE_ABOUT = "about"
+private const val ROUTE_DEVELOPER = "developer"
 
 @Composable
 fun ClaudifyNav(graph: AppGraph) {
@@ -209,8 +213,19 @@ fun ClaudifyNav(graph: AppGraph) {
                     onOpenMemory = { nav.navigate(ROUTE_MEMORY) },
                     onOpenStyles = { nav.navigate(ROUTE_STYLES) },
                     onOpenSkills = { nav.navigate(ROUTE_SKILLS) },
+                    onOpenAbout = { nav.navigate(ROUTE_ABOUT) },
+                    onOpenDeveloper = { nav.navigate(ROUTE_DEVELOPER) },
                 )
             }
+
+            composable(ROUTE_ABOUT) {
+                AboutScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenDeveloper = { nav.navigate(ROUTE_DEVELOPER) },
+                )
+            }
+
+            composable(ROUTE_DEVELOPER) { DeveloperScreen(onBack = { nav.popBackStack() }) }
 
             composable(ROUTE_MEMORY) { MemoryScreen(onBack = { nav.popBackStack() }) }
 

@@ -66,6 +66,8 @@ fun SettingsScreen(
     onOpenMemory: () -> Unit,
     onOpenStyles: () -> Unit,
     onOpenSkills: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenDeveloper: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val settings = graph.settings
@@ -261,6 +263,22 @@ fun SettingsScreen(
                                 "It is not affiliated with Anthropic. The claude.ai sign-in uses the same private endpoints the website does, " +
                                 "so it can break without notice — if that happens, update the app or paste a fresh cookie.",
                     ) {
+                        PebbleNavRow(
+                            title = "About Claudify",
+                            subtitle = "Version, creator, channels, licence",
+                            icon = PebblifyIcons.Info,
+                            chevron = true,
+                            onClick = onOpenAbout,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Developer",
+                            subtitle = "BonkerUnkil (Bonki) · Telegram channel",
+                            icon = PebblifyIcons.Person,
+                            chevron = true,
+                            onClick = onOpenDeveloper,
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
                         PebbleNavRow(
                             title = "Version",
                             subtitle = "${BuildConfig.VERSION_NAME} · ${BuildConfig.APPLICATION_ID}",

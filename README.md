@@ -52,6 +52,12 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Incognito chats** — start a chat that is deleted from your Claude account when you leave it.
 - **Model picker** — Sonnet 5.6, Opus 5, Sonnet 5, Opus 4.8, Opus 4.7, Sonnet 4.6, Haiku 4.5
   (cookie mode), or the models your API key can see.
+- **Settings → About Claudify** — app mark, name and version; the live Telegram channel and group cards
+  (picture, name and member count read from t.me); the creator row (BonkerUnkil (Bonki), age 20 ·
+  Prompt Engineering · Android Debugging · UI/UX Designer) opening the Developer page; contact,
+  licence and device rows.
+- **Developer page** — portrait hero, "Maintained by", name and role, owned by MockUpToAlive, the
+  live channel card, bio, stack chips (Kotlin, Compose, Gradle, XML), Star / Follow / Join pills.
 - **Settings → Account** — who is signed in: name, email, organization, plan, sign-in method, sign out.
 - **Settings → Plan & usage** — the subscription (status, renewal, billing interval) and the live
   usage windows from claude.ai's usage page: 5-hour window, weekly all-models, per-model weekly

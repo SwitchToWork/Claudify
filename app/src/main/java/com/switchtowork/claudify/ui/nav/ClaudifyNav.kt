@@ -316,7 +316,9 @@ private fun ClaudifyHome(
                     if (index !in visited) visited.add(index)
                 }
             },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            // Above the tab layers: the active tab sits at zIndex 1, so without this the bar
+            // would be drawn underneath it and disappear.
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f),
         )
     }
 }

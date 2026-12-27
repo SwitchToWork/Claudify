@@ -158,7 +158,7 @@ fun ChatsScreen(
                         PebblePill(text = "Try again", onClick = vm::refresh, icon = PebblifyIcons.Refresh)
                     }
                 }
-                filtered.isEmpty() -> {
+                sections.isEmpty() -> {
                     PebbleEmpty(
                         title = if (query.isNotEmpty() || state.starredOnly) "Nothing matches" else "No chats yet",
                         message =

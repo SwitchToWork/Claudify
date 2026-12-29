@@ -205,9 +205,14 @@ private fun RawMessage.toChatMessage(): ChatMessage {
     val files = buildList {
         addAll(parseFileRefs(files))
         addAll(parseFileRefs(fileDeliveries))
+        addAll(collectFileRefs(fileDeliveries))
         addAll(parseAttachmentRefs(attachments))
         content?.forEach { raw ->
-            if (raw.type == "tool_result") addAll(collectFileRefs(raw.content))
+            if (raw.type == "tool_result") {
+                addAll(collectFileRefs(raw.content))
+                // A tool result can also name outputs as plain paths in its text.
+                raw.content?.let { element -> addAll(pathFilesFromText(element.toString())) }
+            }
             if (raw.type == "tool_use" && raw.name == "present_files") addAll(presentFilesFrom(raw.input))
         }
     }.filter { it.name.isNotBlank() }.distinctBy { it.id }
@@ -246,7 +251,7 @@ private fun parseAttachmentRefs(element: JsonElement?): List<ChatFile> {
  * conversation's outputs folder (e.g. /mnt/user-data/outputs/report.xlsx); there is no file_uuid,
  * so the download goes through the sandbox's wiggle download-file endpoint with that path.
  */
-private fun presentFilesFrom(input: JsonObject?): List<ChatFile> {
+internal fun presentFilesFrom(input: JsonObject?): List<ChatFile> {
     if (input == null) return emptyList()
     val paths = buildList {
         (input["filepaths"] as? JsonArray)?.forEach { el -> (el as? JsonPrimitive)?.contentOrNull?.let { add(it) } }
@@ -259,17 +264,31 @@ private fun presentFilesFrom(input: JsonObject?): List<ChatFile> {
             }
         }
     }
-    return paths.filter { it.isNotBlank() }.map { path ->
-        val name = path.substringAfterLast('/').ifBlank { "file" }
-        ChatFile(
-            fileUuid = "",
-            name = name,
-            mime = mimeFromName(name),
-            sizeBytes = null,
-            path = path,
-            kind = "blob",
-        )
-    }
+    return paths.filter { it.isNotBlank() }.map(::chatFileForPath)
+}
+
+private val outputPath = Regex("/mnt/user-data/[A-Za-z0-9_./\\-]+")
+
+/** Output paths (/mnt/user-data/outputs/report.xlsx) that appear as plain text in a tool result. */
+private fun pathFilesFromText(text: String): List<ChatFile> =
+    outputPath
+        .findAll(text)
+        .map { it.value.trimEnd('.', ',', ';', ')', '"', '\'') }
+        .filter { it.length > 16 && it.substringAfterLast('/').isNotBlank() }
+        .distinct()
+        .map(::chatFileForPath)
+        .toList()
+
+private fun chatFileForPath(path: String): ChatFile {
+    val name = path.substringAfterLast('/').ifBlank { "file" }
+    return ChatFile(
+        fileUuid = "",
+        name = name,
+        mime = mimeFromName(name),
+        sizeBytes = null,
+        path = path,
+        kind = "blob",
+    )
 }
 
 private fun mimeFromName(name: String): String? =

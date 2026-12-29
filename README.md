@@ -33,7 +33,9 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Downloads** — files Claude produces appear as file cards under the reply and save to
   `Downloads/Claudify`: produced files, `file_deliveries`, tool-result images, and the files a
   `present_files` tool call hands over (their paths live in the conversation's outputs folder and
-  are fetched through the sandbox download endpoint). Uploaded files and text attachments show on
+  are fetched through the sandbox download endpoint; the cards appear live as soon as that tool
+  call ends, and the parser accepts the tool input as an object or as a JSON string, plus output
+  paths mentioned in tool results). Uploaded files and text attachments show on
   your own message; artifacts have a Download button too.
 - **Projects** — list, create, rename, delete; edit project instructions; knowledge as text
   documents **and uploaded files** (PDF, images — picked from the phone, uploaded to the project,

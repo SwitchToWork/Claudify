@@ -215,7 +215,15 @@ class ClaudeWebClient(
                                         text = b.str("text"),
                                         thinking = b.str("thinking"),
                                         name = b.str("name"),
-                                        input = b["input"] as? JsonObject,
+                                        // rendering_mode=messages sends input as an object; some
+                                        // responses carry the same JSON as a string — accept both.
+                                        input =
+                                            when (val input = b["input"]) {
+                                                is JsonObject -> input
+                                                is JsonPrimitive ->
+                                                    runCatching { json.parseToJsonElement(input.content) as? JsonObject }.getOrNull()
+                                                else -> null
+                                            },
                                         content = b["content"],
                                     )
                                 },

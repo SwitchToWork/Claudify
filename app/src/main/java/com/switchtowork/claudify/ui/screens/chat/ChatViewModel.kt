@@ -18,6 +18,7 @@ import com.switchtowork.claudify.data.remote.BlockKind
 import com.switchtowork.claudify.data.remote.StreamEvent
 import com.switchtowork.claudify.data.remote.TextAttachment
 import com.switchtowork.claudify.data.repo.ChatRepository
+import com.switchtowork.claudify.data.repo.presentFilesFrom
 import com.switchtowork.claudify.data.repo.parseArtifactInput
 import com.switchtowork.claudify.data.settings.SettingsStore
 import com.switchtowork.claudify.ui.components.saveToDownloads
@@ -276,11 +277,26 @@ class ChatViewModel(
         state = state.copy(notice = text)
     }
 
-    private fun updateAssistant(assistantUuid: String, blocks: List<MessageBlock>, activity: String? = state.activity) {
+    private fun updateAssistant(
+        assistantUuid: String,
+        blocks: List<MessageBlock>,
+        activity: String? = state.activity,
+        files: List<ChatFile> = emptyList(),
+    ) {
         state =
             state.copy(
                 activity = activity,
-                messages = state.messages.map { if (it.uuid == assistantUuid) it.copy(blocks = blocks.toList()) else it },
+                messages =
+                    state.messages.map { message ->
+                        if (message.uuid == assistantUuid) {
+                            message.copy(
+                                blocks = blocks.toList(),
+                                files = if (files.isEmpty()) message.files else files.distinctBy { it.id },
+                            )
+                        } else {
+                            message
+                        }
+                    },
             )
     }
 
@@ -306,6 +322,9 @@ class ChatViewModel(
         var toolIndex = -1
         var toolName: String? = null
         val toolBuffer = StringBuilder()
+        // Files the reply hands over (present_files) appear as cards the moment that tool call ends,
+        // without waiting for the conversation to be re-fetched.
+        val liveFiles = mutableListOf<ChatFile>()
         var failure: String? = null
         var activity: String? = "Thinking…"
         updateAssistant(assistantUuid, blocks, activity)
@@ -390,7 +409,8 @@ class ChatViewModel(
                 }
                 is StreamEvent.BlockStop -> {
                     if (event.index == toolIndex) {
-                        finishTool(blocks, toolName, toolBuffer.toString())
+                        val handedOver = finishTool(blocks, toolName, toolBuffer.toString())
+                        if (handedOver.isNotEmpty()) liveFiles += handedOver
                         toolIndex = -1
                         toolName = null
                         toolBuffer.clear()
@@ -400,7 +420,7 @@ class ChatViewModel(
                 is StreamEvent.Done -> activity = null
                 is StreamEvent.Failure -> failure = event.message
             }
-            updateAssistant(assistantUuid, blocks, activity)
+            updateAssistant(assistantUuid, blocks, activity, liveFiles)
         }
 
         if (failure != null) {
@@ -436,17 +456,22 @@ class ChatViewModel(
         if (blocks.isEmpty()) Unit
     }
 
-    private fun finishTool(blocks: MutableList<MessageBlock>, name: String?, raw: String) {
+    private fun finishTool(blocks: MutableList<MessageBlock>, name: String?, raw: String): List<ChatFile> {
+        val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
         if (name == "artifacts") {
-            val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
             val artifact = obj?.let { parseArtifactInput(it) }
             if (artifact != null) {
                 ArtifactStore.put(artifact)
                 blocks += artifact
-                return
+                return emptyList()
             }
         }
+        if (name == "present_files") {
+            blocks += MessageBlock.Tool("present_files")
+            return presentFilesFrom(obj)
+        }
         blocks += MessageBlock.Tool(name ?: "tool")
+        return emptyList()
     }
 
     private fun toApiTurn(message: ChatMessage): ApiTurn? {

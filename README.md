@@ -39,9 +39,10 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   **tar / tar.gz / gz**, **fonts ttf/otf** (previewed in their own face), audio (play/pause) and
   video, **csv/tsv** (aligned table), **json** (pretty-printed), **srt/vtt** (cues), **ics**
   (events), **vcf** (contacts), **sqlite .db** (tables, row counts, preview), **apk** (app name,
-  package, version, SDKs, permissions), **.torrent** (name + file list), and anything else binary
-  gets a hex dump plus Download, Share and "Open with another app". The viewer's top bar always
-  has Download and Open-with.
+  package, version, SDKs, permissions), **.torrent** (name + file list), **.eml** (subject, from,
+  to, date, body), old binary **.doc / .xls / .ppt** (readable text runs pulled out), and anything
+  else binary gets a hex dump plus Download, Share and "Open with another app". The viewer's top
+  bar always has Download and Open-with.
 - **Downloads** — files Claude produces appear as file cards under the reply and save to
   `Downloads/Claudify`: produced files, `file_deliveries`, tool-result images, and the files a
   `present_files` tool call hands over (their paths live in the conversation's outputs folder and

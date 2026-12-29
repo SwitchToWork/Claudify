@@ -218,3 +218,93 @@ internal fun looksLikeTextName(name: String): Boolean {
     val ext = name.substringAfterLast('.', "").lowercase()
     return ext in textExtensions || ext in setOf("md", "markdown", "html", "htm", "svg", "json", "xml", "csv", "tsv")
 }
+
+// ── legacy Office (.doc, .xls, .ppt) ────────────────────────────────────────
+
+/**
+ * Old binary Office files are OLE2 containers with no readable structure to parse here. What they
+ * do carry is plain text — as UTF-16LE or 8-bit runs — so this pulls the readable runs out and
+ * joins them. Good enough to read the gist of a .doc/.xls/.ppt in the app.
+ */
+internal fun legacyOfficeText(bytes: ByteArray): String? {
+    val utf16 = StringBuilder()
+    val utf16Runs = mutableListOf<String>()
+    var i = 0
+    while (i + 1 < bytes.size) {
+        val c = ((bytes[i].toInt() and 0xFF) or ((bytes[i + 1].toInt() and 0xFF) shl 8)).toChar()
+        if (c == '\n' || c == '\r' || c == '\t' || c in ' '..'~' || c.code in 0x00A0..0x04FF) {
+            utf16.append(c)
+        } else {
+            if (utf16.length >= 12) utf16Runs += utf16.toString().trim()
+            utf16.setLength(0)
+        }
+        i += 2
+    }
+    if (utf16.length >= 12) utf16Runs += utf16.toString().trim()
+
+    val latin = StringBuilder()
+    val latinRuns = mutableListOf<String>()
+    for (b in bytes) {
+        val c = (b.toInt() and 0xFF).toChar()
+        if (c == '\n' || c == '\r' || c == '\t' || c in ' '..'~') {
+            latin.append(c)
+        } else {
+            if (latin.length >= 16) latinRuns += latin.toString().trim()
+            latin.setLength(0)
+        }
+    }
+    if (latin.length >= 16) latinRuns += latin.toString().trim()
+
+    val fromUtf16 = utf16Runs.filter { it.count { ch -> ch.isLetter() } >= 6 }
+    val fromLatin = latinRuns.filter { it.count { ch -> ch.isLetter() } >= 8 }
+    val picked = if (fromUtf16.sumOf { it.length } >= fromLatin.sumOf { it.length }) fromUtf16 else fromLatin
+    return picked.joinToString("\n").take(MAX_DOC_CHARS).trim().ifBlank { null }
+}
+
+// ── .eml ────────────────────────────────────────────────────────────────────
+
+internal data class EmailMessage(
+    val subject: String?,
+    val from: String?,
+    val to: String?,
+    val date: String?,
+    val body: String,
+)
+
+/** A plain .eml: unfolded headers up to the first blank line, then the body as text. */
+internal fun parseEmail(text: String): EmailMessage {
+    val normalized = text.replace("\r\n", "\n")
+    val split = normalized.indexOf("\n\n")
+    val headerBlock = if (split >= 0) normalized.substring(0, split) else normalized
+    var body = if (split >= 0) normalized.substring(split + 2) else ""
+
+    val headers = mutableMapOf<String, String>()
+    var lastKey: String? = null
+    headerBlock.lines().forEach { line ->
+        when {
+            line.startsWith(" ") || line.startsWith("\t") -> {
+                val key = lastKey
+                if (key != null) headers[key] = (headers[key] ?: "") + " " + line.trim()
+            }
+            line.contains(':') -> {
+                val key = line.substringBefore(':').trim().lowercase()
+                headers[key] = line.substringAfter(':').trim()
+                lastKey = key
+            }
+        }
+    }
+
+    val contentType = headers["content-type"].orEmpty().lowercase()
+    if (contentType.contains("text/html") || body.trimStart().startsWith("<")) {
+        body = htmlToText(body)
+    } else {
+        body = decodeEntities(body.replace(Regex("=\\n"), ""))
+    }
+    return EmailMessage(
+        subject = headers["subject"]?.takeIf { it.isNotBlank() },
+        from = headers["from"]?.takeIf { it.isNotBlank() },
+        to = headers["to"]?.takeIf { it.isNotBlank() },
+        date = headers["date"]?.takeIf { it.isNotBlank() },
+        body = body.trim(),
+    )
+}

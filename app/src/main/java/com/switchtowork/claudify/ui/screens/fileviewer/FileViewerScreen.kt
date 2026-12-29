@@ -90,7 +90,7 @@ import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /** What kind of file the viewer is showing, from its extension and MIME type. */
-enum class FileKind { IMAGE, PDF, TEXT, JSON, MARKDOWN, HTML, SVG, ZIP, DOC, SHEET, TABLE, SLIDES, EPUB, ARCHIVE, FONT, SUBTITLE, CALENDAR, CONTACTS, DATABASE, APK, TORRENT, AUDIO, VIDEO, OTHER }
+enum class FileKind { IMAGE, PDF, TEXT, JSON, MARKDOWN, HTML, SVG, ZIP, DOC, SHEET, TABLE, SLIDES, EPUB, ARCHIVE, FONT, SUBTITLE, CALENDAR, CONTACTS, EMAIL, DATABASE, APK, TORRENT, AUDIO, VIDEO, OTHER }
 
 internal val textExtensions =
     setOf(
@@ -99,10 +99,13 @@ internal val textExtensions =
         "gradle", "properties", "conf", "bat", "ps1", "lua", "php", "pl", "dart", "vue", "svelte",
         "srt", "vtt", "ass", "ssa", "ics", "rst", "tex", "bib", "scss", "less", "graphql", "proto",
         "cmake", "groovy", "cmd", "cfg", "env", "lock", "diff", "patch", "nfo", "asc", "pem", "pub",
+        "mht", "mbox", "m3u", "m3u8", "pls", "reg", "lrc", "obj", "mtl", "glsl", "hlsl", "zig", "nim",
+        "ex", "exs", "erl", "clj", "hs", "vb", "cs", "asm", "jsonl", "ndjson", "editorconfig", "gitignore",
+        "properties", "manifest", "txt",
     )
 
-private val audioExtensions = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus")
-private val videoExtensions = setOf("mp4", "webm", "mkv", "mov", "3gp")
+private val audioExtensions = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus", "aiff", "aif", "wma", "m4b", "amr", "mid", "midi")
+private val videoExtensions = setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v", "ts", "flv", "wmv")
 
 private const val MAX_TEXT_CHARS = 400_000
 private const val MAX_ZIP_TEXT_BYTES = 300_000
@@ -115,9 +118,9 @@ fun kindOf(file: ChatFile): FileKind {
         mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif") -> FileKind.IMAGE
         mime == "application/pdf" || ext == "pdf" -> FileKind.PDF
         ext in setOf("md", "markdown") -> FileKind.MARKDOWN
-        ext == "json" -> FileKind.JSON
+        ext in setOf("json", "geojson", "jsonl", "ndjson") -> FileKind.JSON
         ext in setOf("html", "htm", "xhtml") -> FileKind.HTML
-        ext in setOf("docx", "doc", "odt", "rtf") -> FileKind.DOC
+        ext in setOf("docx", "doc", "odt", "odg", "rtf") -> FileKind.DOC
         ext in setOf("xlsx", "xlsm", "xls", "ods") -> FileKind.SHEET
         ext in setOf("csv", "tsv") -> FileKind.TABLE
         ext in setOf("pptx", "ppt", "odp") -> FileKind.SLIDES
@@ -126,10 +129,11 @@ fun kindOf(file: ChatFile): FileKind {
         ext in setOf("srt", "vtt") -> FileKind.SUBTITLE
         ext == "ics" -> FileKind.CALENDAR
         ext == "vcf" -> FileKind.CONTACTS
+        ext in setOf("eml", "msg") -> FileKind.EMAIL
         ext in setOf("db", "sqlite", "sqlite3") -> FileKind.DATABASE
         ext == "apk" -> FileKind.APK
         ext == "torrent" -> FileKind.TORRENT
-        ext in setOf("zip", "xapk", "apks", "jar", "aar", "whl", "ipa", "apkm") || mime.contains("zip") -> FileKind.ZIP
+        ext in setOf("zip", "xapk", "apks", "jar", "aar", "whl", "ipa", "apkm", "obb") || mime.contains("zip") -> FileKind.ZIP
         ext in setOf("tar", "gz", "tgz", "bz2", "xz", "7z", "rar") -> FileKind.ARCHIVE
         mime.startsWith("audio/") || ext in audioExtensions -> FileKind.AUDIO
         mime.startsWith("video/") || ext in videoExtensions -> FileKind.VIDEO
@@ -158,6 +162,7 @@ private fun kindLabel(kind: FileKind): String =
         FileKind.SUBTITLE -> "Subtitles"
         FileKind.CALENDAR -> "Calendar"
         FileKind.CONTACTS -> "Contacts"
+        FileKind.EMAIL -> "Email"
         FileKind.DATABASE -> "Database"
         FileKind.APK -> "Android app"
         FileKind.TORRENT -> "Torrent"
@@ -339,6 +344,7 @@ private fun FileBody(kind: FileKind, bytes: ByteArray, name: String, context: Co
         FileKind.SUBTITLE -> SubtitleViewer(parseSubtitles(bytes.toString(Charsets.UTF_8)))
         FileKind.CALENDAR -> CalendarViewer(parseIcs(bytes.toString(Charsets.UTF_8)))
         FileKind.CONTACTS -> ContactsViewer(parseVcf(bytes.toString(Charsets.UTF_8)))
+        FileKind.EMAIL -> EmailViewer(parseEmail(bytes.toString(Charsets.UTF_8)))
         FileKind.DATABASE -> DatabaseViewer(context, bytes)
         FileKind.APK -> ApkViewer(context, bytes)
         FileKind.TORRENT -> TorrentViewer(parseTorrent(bytes))
@@ -617,8 +623,9 @@ private fun HexViewer(bytes: ByteArray, onOpenWith: () -> Unit) {
 private fun documentText(bytes: ByteArray, name: String): String? =
     when (name.substringAfterLast('.', "").lowercase()) {
         "docx" -> docxText(bytes)
-        "odt" -> odfText(bytes)
+        "odt", "odg" -> odfText(bytes)
         "rtf" -> rtfText(bytes)
+        "doc" -> legacyOfficeText(bytes)
         else -> null
     }
 
@@ -626,6 +633,7 @@ private fun sheetText(bytes: ByteArray, name: String): String? =
     when (name.substringAfterLast('.', "").lowercase()) {
         "xlsx", "xlsm" -> xlsxText(bytes)
         "ods" -> odfText(bytes)
+        "xls" -> legacyOfficeText(bytes)
         else -> bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS)
     }
 
@@ -633,8 +641,44 @@ private fun slidesText(bytes: ByteArray, name: String): String? =
     when (name.substringAfterLast('.', "").lowercase()) {
         "pptx" -> pptxText(bytes)
         "odp" -> odfText(bytes)
+        "ppt" -> legacyOfficeText(bytes)
         else -> null
     }
+
+@Composable
+private fun EmailViewer(mail: EmailMessage) {
+    val pal = pebble
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PebbleDim.gutter),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PebbleCard {
+            Column(Modifier.fillMaxWidth()) {
+                val facts =
+                    listOfNotNull(
+                        mail.subject?.let { "Subject" to it },
+                        mail.from?.let { "From" to it },
+                        mail.to?.let { "To" to it },
+                        mail.date?.let { "Date" to it },
+                    )
+                facts.forEachIndexed { index, (label, value) ->
+                    if (index > 0) PebbleDivider(startInset = PebbleDim.cardPad)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = PebbleDim.cardPad, vertical = 12.dp)) {
+                        Text(label, style = PebbleType.body, color = pal.muted, modifier = Modifier.width(64.dp))
+                        Text(value, style = PebbleType.body, color = pal.ink, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (mail.body.isNotBlank()) {
+            MarkdownText(mail.body.take(MAX_TEXT_CHARS))
+        } else {
+            Text("This message has no readable body.", style = PebbleType.body, color = pal.muted)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
 
 /** A document pulled out of docx / xlsx / pptx / odt / epub as readable text. */
 @Composable
@@ -649,7 +693,7 @@ private fun DocumentText(text: String?) {
             Text("This document could not be read in the app", style = PebbleType.sheetTitle, color = pal.ink, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Older binary formats (.doc, .xls, .ppt) have no built-in reader — use Open with another app in the top bar.",
+                "The text of this document could not be pulled out — use Open with another app in the top bar.",
                 style = PebbleType.body,
                 color = pal.muted,
                 textAlign = TextAlign.Center,

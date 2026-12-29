@@ -66,6 +66,7 @@ import com.switchtowork.claudify.data.model.FileViewerStore
 import com.switchtowork.claudify.di.AppGraph
 import com.switchtowork.claudify.ui.components.ErrorLine
 import com.switchtowork.claudify.ui.components.MarkdownText
+import com.switchtowork.claudify.ui.components.WebPreview
 import com.switchtowork.claudify.ui.components.sanitizeFileName
 import com.switchtowork.claudify.ui.components.saveToDownloads
 import com.switchtowork.claudify.ui.graphViewModel
@@ -318,8 +319,8 @@ private fun FileBody(kind: FileKind, bytes: ByteArray, name: String, context: Co
                 Spacer(Modifier.height(24.dp))
             }
         }
-        FileKind.HTML -> WebPreview(bytes.toString(Charsets.UTF_8))
-        FileKind.SVG -> WebPreview(wrapSvg(bytes.toString(Charsets.UTF_8)))
+        FileKind.HTML -> WebPreview(bytes.toString(Charsets.UTF_8), previewModifier())
+        FileKind.SVG -> WebPreview(wrapSvg(bytes.toString(Charsets.UTF_8)), previewModifier())
         FileKind.TEXT -> TextFileViewer(bytes)
         FileKind.JSON -> TextFileViewer((prettyJson(bytes.toString(Charsets.UTF_8)) ?: bytes.toString(Charsets.UTF_8)).toByteArray())
         FileKind.TABLE -> TextFileViewer(csvToText(parseCsv(bytes.toString(Charsets.UTF_8), if (name.endsWith(".tsv", true)) '\t' else ',')).toByteArray())
@@ -785,31 +786,8 @@ private fun TextFileViewer(bytes: ByteArray) {
     }
 }
 
-@Composable
-private fun WebPreview(html: String) {
-    AndroidView(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = PebbleDim.gutter)
-                .clip(RoundedCornerShape(PebbleDim.tile))
-                .background(Color.White),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                webViewClient = WebViewClient()
-            }
-        },
-        update = { web ->
-            if (web.tag != html) {
-                web.tag = html
-                web.loadDataWithBaseURL("https://viewer.local/", html, "text/html", "utf-8", null)
-            }
-        },
-    )
-}
+private fun previewModifier(): Modifier =
+    Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter).clip(RoundedCornerShape(PebbleDim.tile))
 
 private fun wrapSvg(svg: String): String =
     "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +

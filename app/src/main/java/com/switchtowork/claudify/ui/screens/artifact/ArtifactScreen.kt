@@ -210,7 +210,12 @@ private fun ArtifactWebView(artifact: MessageBlock.Artifact, modifier: Modifier 
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 setBackgroundColor(AndroidColor.WHITE)
-                webViewClient = WebViewClient()
+                webViewClient =
+                    object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            view.scrollTo(0, 0)
+                        }
+                    }
                 webChromeClient = WebChromeClient()
             }
         },

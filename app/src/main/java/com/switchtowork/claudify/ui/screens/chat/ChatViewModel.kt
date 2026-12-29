@@ -155,6 +155,7 @@ class ChatViewModel(
                     sizeBytes = a.size.toLong(),
                     path = null,
                     kind = if (a.isText) "attachment" else "blob",
+                    text = if (a.isText) a.text else null,
                 )
             }
         state =

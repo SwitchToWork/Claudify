@@ -242,6 +242,8 @@ private fun parseAttachmentRefs(element: JsonElement?): List<ChatFile> {
             sizeBytes = (o["file_size"] as? JsonPrimitive)?.longOrNull,
             path = null,
             kind = "attachment",
+            // The text the server pulled out of the attachment: what the viewer shows.
+            text = o.str("extracted_content")?.takeIf { it.isNotBlank() }?.take(400_000),
         )
     }
 }

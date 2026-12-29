@@ -230,7 +230,7 @@ fun ChatFilesSheet(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = file.downloadable) { onOpen(file) }
+                                    .clickable(enabled = file.openable) { onOpen(file) }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -250,7 +250,7 @@ fun ChatFilesSheet(
                                     )
                                 }
                                 when {
-                                    !file.downloadable -> PebbleBadge("Sent as text", tone = PebbleTone.Quiet)
+                                    !file.openable -> PebbleBadge("Sent as text", tone = PebbleTone.Quiet)
                                     downloading.contains(file.id) -> Text("Saving…", style = PebbleType.label, color = pal.muted)
                                     downloaded.contains(file.id) -> Icon(PebblifyIcons.CheckCircle, "Downloaded", tint = pal.accent, modifier = Modifier.size(22.dp))
                                     else -> PebbleBadge("Download", icon = PebblifyIcons.Download, tone = PebbleTone.Accent)

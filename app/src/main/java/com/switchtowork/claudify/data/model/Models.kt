@@ -67,12 +67,17 @@ data class ChatFile(
     /** Sandbox path of a blob file — the wiggle download endpoint needs this, not the name. */
     val path: String? = null,
     val kind: String? = null,
+    /** Text a file was attached as (the server's extracted_content) — viewable without a download. */
+    val text: String? = null,
 ) {
     /** Stable key: the file uuid when there is one, else the sandbox path, else the name. */
     val id: String get() = fileUuid.ifBlank { path ?: name }
 
-    /** Text attachments carry neither a uuid nor a sandbox path — there is no file to download. */
+    /** True when the bytes can be fetched from claude.ai (a file uuid or a sandbox path). */
     val downloadable: Boolean get() = fileUuid.isNotBlank() || !path.isNullOrBlank()
+
+    /** Anything the viewer can open: a downloadable file or an attachment whose text came along. */
+    val openable: Boolean get() = downloadable || !text.isNullOrBlank()
 }
 
 /** A message as the app draws it. Serializable so API-key chats can be stored on the device. */

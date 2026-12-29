@@ -190,6 +190,18 @@ class FileViewerViewModel(private val graph: AppGraph) : ViewModel() {
         if (key == loadedKey) return
         loadedKey = key
         state = FileViewerUiState(loading = true, file = file, kind = kindOf(file))
+        // A file the user attached as text (or a pending upload that has not been refreshed yet)
+        // already carries its content — no download needed.
+        if (!file.downloadable) {
+            val text = file.text
+            state =
+                if (text != null) {
+                    state.copy(loading = false, bytes = text.toByteArray(Charsets.UTF_8))
+                } else {
+                    state.copy(loading = false, error = "This file has no content to open yet.")
+                }
+            return
+        }
         viewModelScope.launch {
             runCatching { graph.chats.downloadFile(conversationUuid, file) }
                 .onSuccess { bytes -> state = state.copy(loading = false, bytes = bytes) }

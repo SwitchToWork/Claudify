@@ -124,7 +124,7 @@ fun ChatScreen(
     // old behaviour stays and it downloads instead.
     val openFile: (ChatFile) -> Unit = { file ->
         val uuid = state.conversationUuid
-        if (uuid != null && file.downloadable) {
+        if (file.openable && (file.text != null || uuid != null)) {
             FileViewerStore.open(uuid, file)
             onOpenFile()
         } else {
@@ -450,7 +450,7 @@ fun ChatScreen(
             downloaded = state.downloaded,
             onDownload = { file -> vm.downloadFile(context, file) },
             onOpen = openFile,
-            onDownloadAll = { allFiles.forEach { file -> vm.downloadFile(context, file) } },
+            onDownloadAll = { allFiles.filter { it.downloadable }.forEach { file -> vm.downloadFile(context, file) } },
             onDismiss = { showFiles = false },
         )
     }
@@ -573,12 +573,15 @@ private fun MessageItem(
                         else -> Unit
                     }
                 }
-                // What the user attached: the file list, shown as chips on their own message.
+                // What the user attached: the same cards as the reply's files, so their own uploads
+                // open in the viewer too.
                 message.files.forEach { file ->
-                    PebbleBadge(
-                        text = file.name,
-                        icon = if (file.mime?.startsWith("image/") == true) PebblifyIcons.Image else PebblifyIcons.AttachFile,
-                        tone = PebbleTone.Quiet,
+                    FileCard(
+                        file = file,
+                        downloading = downloading.contains(file.id),
+                        downloaded = downloaded.contains(file.id),
+                        onDownload = { onDownload(file) },
+                        onOpen = { onOpenFile(file) },
                     )
                 }
             }
@@ -689,7 +692,7 @@ private fun FileCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(PebbleDim.panel))
             .background(pal.panel)
-            .clickable(enabled = file.downloadable, onClick = onOpen)
+            .clickable(enabled = file.openable, onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -714,7 +717,7 @@ private fun FileCard(
         }
         Spacer(Modifier.width(8.dp))
         when {
-            !file.downloadable -> PebbleBadge("Sent as text", tone = PebbleTone.Quiet)
+            !file.openable -> PebbleBadge("Sent as text", tone = PebbleTone.Quiet)
             downloading -> Text("Saving…", style = PebbleType.label, color = pal.muted)
             downloaded -> Icon(PebblifyIcons.CheckCircle, "Downloaded", tint = pal.accent, modifier = Modifier.size(22.dp))
             else -> PebbleBadge("Open", icon = PebblifyIcons.Article, tone = PebbleTone.Accent)

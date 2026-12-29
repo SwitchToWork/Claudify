@@ -35,8 +35,11 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   **docx / odt / rtf** (text extracted), **xlsx / ods / csv** (rows as a table), **pptx / odp**
   (slide text), **epub** (chapters), **zip / apk / jar** (entries listed, text entries readable),
   **tar / tar.gz / gz**, **fonts ttf/otf** (previewed in their own face), audio (play/pause) and
-  video. Anything else — old binary .doc/.xls/.ppt, rar, 7z — gets Download, Share and "Open with
-  another app"; the viewer's top bar always has Download and Open-with.
+  video, **csv/tsv** (aligned table), **json** (pretty-printed), **srt/vtt** (cues), **ics**
+  (events), **vcf** (contacts), **sqlite .db** (tables, row counts, preview), **apk** (app name,
+  package, version, SDKs, permissions), **.torrent** (name + file list), and anything else binary
+  gets a hex dump plus Download, Share and "Open with another app". The viewer's top bar always
+  has Download and Open-with.
 - **Downloads** — files Claude produces appear as file cards under the reply and save to
   `Downloads/Claudify`: produced files, `file_deliveries`, tool-result images, and the files a
   `present_files` tool call hands over (their paths live in the conversation's outputs folder and

@@ -1,6 +1,8 @@
 package com.switchtowork.claudify.ui.screens.fileviewer
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -69,6 +71,7 @@ import com.switchtowork.claudify.ui.components.saveToDownloads
 import com.switchtowork.claudify.ui.graphViewModel
 import com.switchtowork.claudify.ui.pebble.PebbleCard
 import com.switchtowork.claudify.ui.pebble.PebbleDim
+import com.switchtowork.claudify.ui.pebble.PebbleDivider
 import com.switchtowork.claudify.ui.pebble.PebbleNavRow
 import com.switchtowork.claudify.ui.pebble.PebblePage
 import com.switchtowork.claudify.ui.pebble.PebblePill
@@ -86,7 +89,7 @@ import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /** What kind of file the viewer is showing, from its extension and MIME type. */
-enum class FileKind { IMAGE, PDF, TEXT, MARKDOWN, HTML, SVG, ZIP, DOC, SHEET, SLIDES, EPUB, ARCHIVE, FONT, AUDIO, VIDEO, OTHER }
+enum class FileKind { IMAGE, PDF, TEXT, JSON, MARKDOWN, HTML, SVG, ZIP, DOC, SHEET, TABLE, SLIDES, EPUB, ARCHIVE, FONT, SUBTITLE, CALENDAR, CONTACTS, DATABASE, APK, TORRENT, AUDIO, VIDEO, OTHER }
 
 internal val textExtensions =
     setOf(
@@ -107,17 +110,25 @@ fun kindOf(file: ChatFile): FileKind {
     val ext = file.name.substringAfterLast('.', "").lowercase()
     val mime = file.mime.orEmpty().lowercase()
     return when {
-        mime.startsWith("image/svg") || ext == "svg" -> FileKind.SVG
+        mime.startsWith("image/svg") || ext in setOf("svg", "svgz") -> FileKind.SVG
         mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif") -> FileKind.IMAGE
         mime == "application/pdf" || ext == "pdf" -> FileKind.PDF
         ext in setOf("md", "markdown") -> FileKind.MARKDOWN
+        ext == "json" -> FileKind.JSON
         ext in setOf("html", "htm", "xhtml") -> FileKind.HTML
         ext in setOf("docx", "doc", "odt", "rtf") -> FileKind.DOC
-        ext in setOf("xlsx", "xlsm", "xls", "ods", "csv", "tsv") -> FileKind.SHEET
+        ext in setOf("xlsx", "xlsm", "xls", "ods") -> FileKind.SHEET
+        ext in setOf("csv", "tsv") -> FileKind.TABLE
         ext in setOf("pptx", "ppt", "odp") -> FileKind.SLIDES
         ext == "epub" -> FileKind.EPUB
         ext in setOf("ttf", "otf") -> FileKind.FONT
-        ext in setOf("zip", "apk", "xapk", "apks", "jar", "aar", "whl", "ipa", "docx", "xlsx", "pptx", "epub") || mime.contains("zip") -> FileKind.ZIP
+        ext in setOf("srt", "vtt") -> FileKind.SUBTITLE
+        ext == "ics" -> FileKind.CALENDAR
+        ext == "vcf" -> FileKind.CONTACTS
+        ext in setOf("db", "sqlite", "sqlite3") -> FileKind.DATABASE
+        ext == "apk" -> FileKind.APK
+        ext == "torrent" -> FileKind.TORRENT
+        ext in setOf("zip", "xapk", "apks", "jar", "aar", "whl", "ipa", "apkm") || mime.contains("zip") -> FileKind.ZIP
         ext in setOf("tar", "gz", "tgz", "bz2", "xz", "7z", "rar") -> FileKind.ARCHIVE
         mime.startsWith("audio/") || ext in audioExtensions -> FileKind.AUDIO
         mime.startsWith("video/") || ext in videoExtensions -> FileKind.VIDEO
@@ -134,16 +145,24 @@ private fun kindLabel(kind: FileKind): String =
         FileKind.MARKDOWN -> "Markdown"
         FileKind.HTML -> "Web page"
         FileKind.SVG -> "SVG image"
+        FileKind.JSON -> "JSON"
         FileKind.ZIP -> "Archive"
         FileKind.DOC -> "Document"
         FileKind.SHEET -> "Spreadsheet"
+        FileKind.TABLE -> "Table"
         FileKind.SLIDES -> "Slides"
         FileKind.EPUB -> "E-book"
         FileKind.ARCHIVE -> "Archive"
         FileKind.FONT -> "Font"
+        FileKind.SUBTITLE -> "Subtitles"
+        FileKind.CALENDAR -> "Calendar"
+        FileKind.CONTACTS -> "Contacts"
+        FileKind.DATABASE -> "Database"
+        FileKind.APK -> "Android app"
+        FileKind.TORRENT -> "Torrent"
         FileKind.AUDIO -> "Audio"
         FileKind.VIDEO -> "Video"
-        FileKind.OTHER -> "File"
+        FileKind.OTHER -> "Binary file"
     }
 
 data class FileViewerUiState(
@@ -302,6 +321,14 @@ private fun FileBody(kind: FileKind, bytes: ByteArray, name: String, context: Co
         FileKind.HTML -> WebPreview(bytes.toString(Charsets.UTF_8))
         FileKind.SVG -> WebPreview(wrapSvg(bytes.toString(Charsets.UTF_8)))
         FileKind.TEXT -> TextFileViewer(bytes)
+        FileKind.JSON -> TextFileViewer((prettyJson(bytes.toString(Charsets.UTF_8)) ?: bytes.toString(Charsets.UTF_8)).toByteArray())
+        FileKind.TABLE -> TextFileViewer(csvToText(parseCsv(bytes.toString(Charsets.UTF_8), if (name.endsWith(".tsv", true)) '\t' else ',')).toByteArray())
+        FileKind.SUBTITLE -> SubtitleViewer(parseSubtitles(bytes.toString(Charsets.UTF_8)))
+        FileKind.CALENDAR -> CalendarViewer(parseIcs(bytes.toString(Charsets.UTF_8)))
+        FileKind.CONTACTS -> ContactsViewer(parseVcf(bytes.toString(Charsets.UTF_8)))
+        FileKind.DATABASE -> DatabaseViewer(context, bytes)
+        FileKind.APK -> ApkViewer(context, bytes)
+        FileKind.TORRENT -> TorrentViewer(parseTorrent(bytes))
         FileKind.ZIP -> ZipViewer(bytes)
         FileKind.DOC -> DocumentText(documentText(bytes, name))
         FileKind.SHEET -> DocumentText(sheetText(bytes, name))
@@ -311,7 +338,266 @@ private fun FileBody(kind: FileKind, bytes: ByteArray, name: String, context: Co
         FileKind.FONT -> FontPreview(context, bytes, name)
         FileKind.AUDIO -> AudioPlayer(context, bytes, name)
         FileKind.VIDEO -> VideoPlayer(context, bytes, name)
-        FileKind.OTHER -> OtherFileViewer(onOpenWith)
+        FileKind.OTHER -> HexViewer(bytes, onOpenWith)
+    }
+}
+
+@Composable
+private fun SubtitleViewer(cues: List<SubtitleCue>) {
+    val pal = pebble
+    if (cues.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No subtitle cues in this file.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(cues) { cue ->
+            PebbleCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = PebbleDim.cardPad, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (cue.time.isNotBlank()) Text(cue.time, style = PebbleType.caption, color = pal.accentDeep)
+                    Text(cue.text, style = PebbleType.body, color = pal.ink)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarViewer(events: List<CalendarEvent>) {
+    val pal = pebble
+    if (events.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No events in this calendar.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(events) { event ->
+            PebbleCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = PebbleDim.cardPad, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(event.title, style = PebbleType.row, color = pal.ink)
+                    if (event.start.isNotBlank()) {
+                        Text(
+                            listOfNotNull(formatIcsDate(event.start), event.end?.let { formatIcsDate(it) }).joinToString(" → "),
+                            style = PebbleType.caption,
+                            color = pal.accentDeep,
+                        )
+                    }
+                    event.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = PebbleType.caption, color = pal.muted) }
+                    event.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = PebbleType.body, color = pal.muted) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactsViewer(cards: List<ContactCard>) {
+    val pal = pebble
+    if (cards.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No contacts in this file.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(cards) { card ->
+            PebbleCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = PebbleDim.cardPad, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(card.name, style = PebbleType.row, color = pal.ink)
+                    card.org?.takeIf { it.isNotBlank() }?.let { Text(it, style = PebbleType.caption, color = pal.muted) }
+                    card.phones.forEach { Text(it, style = PebbleType.body, color = pal.accentDeep) }
+                    card.emails.forEach { Text(it, style = PebbleType.body, color = pal.accentDeep) }
+                }
+            }
+        }
+    }
+}
+
+private data class DbTable(val name: String, val rowCount: Int, val preview: String)
+
+private fun readDatabase(context: Context, bytes: ByteArray): List<DbTable> {
+    val out = mutableListOf<DbTable>()
+    runCatching {
+        val file = File(context.cacheDir, "viewer-db.sqlite").apply { writeBytes(bytes) }
+        val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            val tables = mutableListOf<String>()
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name", null).use { cursor ->
+                while (cursor.moveToNext()) tables += cursor.getString(0)
+            }
+            tables.forEach { table ->
+                val rows = mutableListOf<List<String>>()
+                runCatching {
+                    db.rawQuery("SELECT * FROM \"$table\" LIMIT 40", null).use { cursor ->
+                        val columns = cursor.columnNames
+                        rows += columns.toList()
+                        while (cursor.moveToNext()) rows += columns.indices.map { i -> cursor.getString(i) ?: "NULL" }
+                    }
+                }
+                val text = rows.joinToString("\n") { r -> r.joinToString(" │ ") { it.replace("\n", " ").take(60) } }
+                out += DbTable(table, (rows.size - 1).coerceAtLeast(0), text)
+            }
+        } finally {
+            db.close()
+        }
+    }
+    return out
+}
+
+@Composable
+private fun DatabaseViewer(context: Context, bytes: ByteArray) {
+    val pal = pebble
+    val tables = remember(bytes) { readDatabase(context, bytes) }
+    var selected by remember { mutableStateOf<DbTable?>(null) }
+    val current = selected
+    if (current != null) {
+        Column(Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PebblePill(text = "All tables", onClick = { selected = null }, icon = PebblifyIcons.ArrowBackIosNew)
+                Text(current.name, style = PebbleType.row, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            TextFileViewer(current.preview.toByteArray())
+        }
+        return
+    }
+    if (tables.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No tables could be read from this database.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(tables) { table ->
+            PebbleCard {
+                PebbleNavRow(
+                    title = table.name,
+                    subtitle = if (table.rowCount == 1) "1 row · tap to read" else "${table.rowCount} rows · tap to read",
+                    icon = PebblifyIcons.List,
+                    chevron = true,
+                    onClick = { selected = table },
+                )
+            }
+        }
+    }
+}
+
+private fun readApk(context: Context, bytes: ByteArray): List<Pair<String, String>> =
+    runCatching {
+        val file = File(context.cacheDir, "viewer.apk").apply { writeBytes(bytes) }
+        val pm = context.packageManager
+        val info = pm.getPackageArchiveInfo(file.absolutePath, 0) ?: return emptyList()
+        val app = info.applicationInfo
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        listOf(
+            "App" to (app?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: info.packageName),
+            "Package" to info.packageName,
+            "Version" to "${info.versionName ?: "—"} ($versionCode)",
+            "Min SDK" to (app?.minSdkVersion?.toString() ?: "—"),
+            "Target SDK" to (app?.targetSdkVersion?.toString() ?: "—"),
+            "Permissions" to (info.requestedPermissions?.size ?: 0).toString(),
+        )
+    }.getOrDefault(emptyList())
+
+@Composable
+private fun ApkViewer(context: Context, bytes: ByteArray) {
+    val pal = pebble
+    val facts = remember(bytes) { readApk(context, bytes) }
+    if (facts.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("This package could not be read.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PebbleDim.gutter),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PebbleCard {
+            Column(Modifier.fillMaxWidth()) {
+                facts.forEachIndexed { index, (label, value) ->
+                    if (index > 0) PebbleDivider(startInset = PebbleDim.cardPad)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = PebbleDim.cardPad, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = PebbleType.body, color = pal.muted, modifier = Modifier.weight(1f))
+                        Text(value, style = PebbleType.row, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("This is the installable package — the top-bar Share button hands it to the system installer or another app.", style = PebbleType.caption, color = pal.muted)
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun TorrentViewer(info: TorrentInfo?) {
+    val pal = pebble
+    if (info == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("This torrent file could not be read.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        item {
+            PebbleCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = PebbleDim.cardPad, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(info.name, style = PebbleType.row, color = pal.ink)
+                    Text(
+                        if (info.files.isEmpty()) "Single file torrent" else "${info.files.size} files · ${formatSize(info.files.sumOf { it.second })}",
+                        style = PebbleType.caption,
+                        color = pal.muted,
+                    )
+                }
+            }
+        }
+        items(info.files) { (path, length) ->
+            PebbleCard {
+                PebbleNavRow(title = path, subtitle = formatSize(length), icon = PebblifyIcons.AttachFile)
+            }
+        }
+    }
+}
+
+/** Anything binary: a hex dump of the first 8 KB, with the way out to another app at the top. */
+@Composable
+private fun HexViewer(bytes: ByteArray, onOpenWith: () -> Unit) {
+    val pal = pebble
+    Column(Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "${bytes.size} bytes · hex dump of the first ${minOf(bytes.size, 8192)}",
+                style = PebbleType.caption,
+                color = pal.muted,
+                modifier = Modifier.weight(1f),
+            )
+            PebblePill(text = "Open with another app", onClick = onOpenWith, icon = PebblifyIcons.Share)
+        }
+        Spacer(Modifier.height(8.dp))
+        TextFileViewer(hexDump(bytes).toByteArray(Charsets.UTF_8))
     }
 }
 

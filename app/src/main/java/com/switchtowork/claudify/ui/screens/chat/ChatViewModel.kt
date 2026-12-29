@@ -50,6 +50,8 @@ data class ChatUiState(
     val notice: String? = null,
     /** What Claude is doing right now while a reply streams: "Thinking…", "Searching the web…". */
     val activity: String? = null,
+    /** The conversation this chat belongs to — the file viewer needs it to fetch sandbox files. */
+    val conversationUuid: String? = null,
 )
 
 class ChatViewModel(
@@ -63,7 +65,7 @@ class ChatViewModel(
     private var sendJob: Job? = null
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    var state by mutableStateOf(ChatUiState(model = settings.defaultModel))
+    var state by mutableStateOf(ChatUiState(model = settings.defaultModel, conversationUuid = conversationUuid))
         private set
 
     init {
@@ -90,6 +92,7 @@ class ChatViewModel(
                             messages = thread.messages,
                             isStarred = thread.isStarred,
                             projectUuid = thread.projectUuid,
+                            conversationUuid = uuid,
                         )
                 }
                 .onFailure { e ->
@@ -317,6 +320,7 @@ class ChatViewModel(
         val uuid =
             conversationUuid ?: repo.createConversation(name = "New chat", projectUuid = state.projectUuid).also {
                 conversationUuid = it
+                state = state.copy(conversationUuid = it)
             }
         val blocks = mutableListOf<MessageBlock>()
         var toolIndex = -1

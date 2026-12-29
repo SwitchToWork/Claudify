@@ -30,6 +30,11 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Attachments** — any file type: text and code files are sent inline, while images, PDFs, zips and
   other binaries are uploaded to claude.ai and sent by `file_uuid` so Claude gets the real bytes.
   Pick several files at once; files up to 25 MB each.
+- **In-app file viewer** — tap a file card (or a row in the Files sheet) to open it inside the app:
+  images, PDFs (rendered with PdfRenderer, page by page), text/code (monospace), Markdown, HTML and
+  SVG (WebView), ZIP archives (entries listed, text entries readable), audio (play/pause) and
+  video. Anything else gets Download, Share and "Open with another app"; the viewer's top bar
+  always has Download and Open-with.
 - **Downloads** — files Claude produces appear as file cards under the reply and save to
   `Downloads/Claudify`: produced files, `file_deliveries`, tool-result images, and the files a
   `present_files` tool call hands over (their paths live in the conversation's outputs folder and

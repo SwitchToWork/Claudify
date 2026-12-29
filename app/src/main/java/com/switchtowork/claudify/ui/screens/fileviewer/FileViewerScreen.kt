@@ -1,0 +1,637 @@
+package com.switchtowork.claudify.ui.screens.fileviewer
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.switchtowork.claudify.data.model.ChatFile
+import com.switchtowork.claudify.data.model.FileViewerStore
+import com.switchtowork.claudify.di.AppGraph
+import com.switchtowork.claudify.ui.components.ErrorLine
+import com.switchtowork.claudify.ui.components.MarkdownText
+import com.switchtowork.claudify.ui.components.sanitizeFileName
+import com.switchtowork.claudify.ui.components.saveToDownloads
+import com.switchtowork.claudify.ui.graphViewModel
+import com.switchtowork.claudify.ui.pebble.PebbleCard
+import com.switchtowork.claudify.ui.pebble.PebbleDim
+import com.switchtowork.claudify.ui.pebble.PebbleNavRow
+import com.switchtowork.claudify.ui.pebble.PebblePage
+import com.switchtowork.claudify.ui.pebble.PebblePill
+import com.switchtowork.claudify.ui.pebble.PebbleRoundButton
+import com.switchtowork.claudify.ui.pebble.PebbleTopBar
+import com.switchtowork.claudify.ui.pebble.PebbleType
+import com.switchtowork.claudify.ui.pebble.PebblifyIcons
+import com.switchtowork.claudify.ui.pebble.pebble
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.Locale
+import java.util.zip.ZipInputStream
+
+/** What kind of file the viewer is showing, from its extension and MIME type. */
+enum class FileKind { IMAGE, PDF, TEXT, MARKDOWN, HTML, SVG, ZIP, AUDIO, VIDEO, OTHER }
+
+private val textExtensions =
+    setOf(
+        "txt", "csv", "tsv", "json", "xml", "kt", "kts", "java", "py", "js", "ts", "tsx", "jsx", "css",
+        "yml", "yaml", "log", "sh", "sql", "c", "cpp", "h", "rb", "go", "rs", "swift", "toml", "ini",
+        "gradle", "properties", "conf", "bat", "ps1", "lua", "php", "pl", "dart", "vue", "svelte",
+    )
+
+private val audioExtensions = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus")
+private val videoExtensions = setOf("mp4", "webm", "mkv", "mov", "3gp")
+
+private const val MAX_TEXT_CHARS = 400_000
+private const val MAX_ZIP_TEXT_BYTES = 300_000
+
+fun kindOf(file: ChatFile): FileKind {
+    val ext = file.name.substringAfterLast('.', "").lowercase()
+    val mime = file.mime.orEmpty().lowercase()
+    return when {
+        mime.startsWith("image/svg") || ext == "svg" -> FileKind.SVG
+        mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic") -> FileKind.IMAGE
+        mime == "application/pdf" || ext == "pdf" -> FileKind.PDF
+        ext in setOf("md", "markdown") -> FileKind.MARKDOWN
+        ext in setOf("html", "htm") -> FileKind.HTML
+        ext == "zip" || mime.contains("zip") -> FileKind.ZIP
+        mime.startsWith("audio/") || ext in audioExtensions -> FileKind.AUDIO
+        mime.startsWith("video/") || ext in videoExtensions -> FileKind.VIDEO
+        mime.startsWith("text/") || ext in textExtensions -> FileKind.TEXT
+        else -> FileKind.OTHER
+    }
+}
+
+private fun kindLabel(kind: FileKind): String =
+    when (kind) {
+        FileKind.IMAGE -> "Image"
+        FileKind.PDF -> "PDF"
+        FileKind.TEXT -> "Text"
+        FileKind.MARKDOWN -> "Markdown"
+        FileKind.HTML -> "Web page"
+        FileKind.SVG -> "SVG image"
+        FileKind.ZIP -> "ZIP archive"
+        FileKind.AUDIO -> "Audio"
+        FileKind.VIDEO -> "Video"
+        FileKind.OTHER -> "File"
+    }
+
+data class FileViewerUiState(
+    val loading: Boolean = true,
+    val error: String? = null,
+    val file: ChatFile? = null,
+    val bytes: ByteArray? = null,
+    val kind: FileKind = FileKind.OTHER,
+    val notice: String? = null,
+)
+
+class FileViewerViewModel(private val graph: AppGraph) : ViewModel() {
+    var state by mutableStateOf(FileViewerUiState())
+        private set
+
+    private var loadedKey: String? = null
+
+    fun load(file: ChatFile?, conversationUuid: String?) {
+        if (file == null) {
+            state = FileViewerUiState(loading = false, error = "No file to open.")
+            return
+        }
+        val key = file.id + "@" + (conversationUuid ?: "")
+        if (key == loadedKey) return
+        loadedKey = key
+        state = FileViewerUiState(loading = true, file = file, kind = kindOf(file))
+        viewModelScope.launch {
+            runCatching { graph.chats.downloadFile(conversationUuid, file) }
+                .onSuccess { bytes -> state = state.copy(loading = false, bytes = bytes) }
+                .onFailure { e -> state = state.copy(loading = false, error = e.message ?: "Could not load this file.") }
+        }
+    }
+
+    fun retry(conversationUuid: String?) {
+        loadedKey = null
+        load(state.file, conversationUuid)
+    }
+
+    fun download(context: Context) {
+        val file = state.file ?: return
+        val bytes = state.bytes ?: return
+        viewModelScope.launch {
+            val where =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        saveToDownloads(context.applicationContext, file.name, file.mime ?: "application/octet-stream", bytes)
+                    }.getOrNull()
+                }
+            state = state.copy(notice = where?.let { "Saved to $it" } ?: "Could not save this file.")
+        }
+    }
+
+    fun share(context: Context, openWith: Boolean) {
+        val file = state.file ?: return
+        val bytes = state.bytes ?: return
+        val ok = shareBytes(context, file.name, file.mime ?: "application/octet-stream", bytes, openWith)
+        if (!ok) state = state.copy(notice = "No app on this phone can open that file.")
+    }
+}
+
+/**
+ * The in-app file viewer: whatever Claude hands over in a chat opens here — images, PDFs, text and
+ * code, Markdown, HTML and SVG, ZIP archives (entries listed, text entries readable), audio, video —
+ * and anything else gets Download / Share / "Open with another app".
+ */
+@Composable
+fun FileViewerScreen(onBack: () -> Unit) {
+    val vm = graphViewModel { FileViewerViewModel(it) }
+    val context = LocalContext.current
+    val file = FileViewerStore.file
+    val conversationUuid = FileViewerStore.conversationUuid
+    LaunchedEffect(file?.id, conversationUuid) { vm.load(file, conversationUuid) }
+    val state = vm.state
+    val pal = pebble
+
+    PebblePage {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            PebbleTopBar(
+                title = state.file?.name ?: "File",
+                eyebrow = kindLabel(state.kind),
+                onBack = onBack,
+                actions = {
+                    if (state.bytes != null) {
+                        PebbleRoundButton(
+                            icon = PebblifyIcons.Download,
+                            description = "Download",
+                            onClick = { vm.download(context) },
+                            size = 40.dp,
+                            iconSize = 18.dp,
+                        )
+                        PebbleRoundButton(
+                            icon = PebblifyIcons.Share,
+                            description = "Open with another app",
+                            onClick = { vm.share(context, openWith = true) },
+                            size = 40.dp,
+                            iconSize = 18.dp,
+                        )
+                    }
+                },
+            )
+            state.notice?.let { notice ->
+                Text(
+                    notice,
+                    style = PebbleType.caption,
+                    color = pal.muted,
+                    modifier = Modifier.padding(horizontal = PebbleDim.gutter, vertical = 2.dp),
+                )
+            }
+            val bytes = state.bytes
+            val error = state.error
+            when {
+                state.loading -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Loading…", style = PebbleType.body, color = pal.muted)
+                    }
+                }
+                error != null -> {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ErrorLine(error)
+                        PebblePill(text = "Try again", onClick = { vm.retry(conversationUuid) }, icon = PebblifyIcons.Refresh)
+                    }
+                }
+                bytes != null -> {
+                    FileBody(
+                        kind = state.kind,
+                        bytes = bytes,
+                        name = state.file?.name ?: "file",
+                        context = context,
+                        onOpenWith = { vm.share(context, openWith = true) },
+                    )
+                }
+                else -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Nothing to show.", style = PebbleType.body, color = pal.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileBody(kind: FileKind, bytes: ByteArray, name: String, context: Context, onOpenWith: () -> Unit) {
+    when (kind) {
+        FileKind.IMAGE -> ImageViewer(bytes, name)
+        FileKind.PDF -> PdfViewer(context, bytes)
+        FileKind.MARKDOWN -> {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PebbleDim.gutter)) {
+                MarkdownText(bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS))
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+        FileKind.HTML -> WebPreview(bytes.toString(Charsets.UTF_8))
+        FileKind.SVG -> WebPreview(wrapSvg(bytes.toString(Charsets.UTF_8)))
+        FileKind.TEXT -> TextFileViewer(bytes)
+        FileKind.ZIP -> ZipViewer(bytes)
+        FileKind.AUDIO -> AudioPlayer(context, bytes, name)
+        FileKind.VIDEO -> VideoPlayer(context, bytes, name)
+        FileKind.OTHER -> OtherFileViewer(onOpenWith)
+    }
+}
+
+@Composable
+private fun ImageViewer(bytes: ByteArray, name: String) {
+    val bitmap = remember(bytes) { runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() }
+    if (bitmap != null) {
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PebbleDim.gutter),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(PebbleDim.tile)),
+            )
+        }
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("This image could not be decoded.", style = PebbleType.body, color = pebble.muted)
+        }
+    }
+}
+
+/** Holds a PdfRenderer open for as long as the screen is composed. */
+private class PdfHolder(context: Context, bytes: ByteArray) {
+    private val file = File(context.cacheDir, "claudify-viewer.pdf").apply { writeBytes(bytes) }
+    private val descriptor: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = PdfRenderer(descriptor)
+    val count: Int get() = renderer.pageCount
+
+    fun render(index: Int, targetWidth: Int = 1000): androidx.compose.ui.graphics.ImageBitmap? =
+        runCatching {
+            val page = renderer.openPage(index)
+            try {
+                val scale = targetWidth.toFloat() / page.width
+                val height = (page.height * scale).toInt().coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(targetWidth, height, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bitmap.asImageBitmap()
+            } finally {
+                page.close()
+            }
+        }.getOrNull()
+
+    fun close() {
+        runCatching { renderer.close() }
+        runCatching { descriptor.close() }
+    }
+}
+
+@Composable
+private fun PdfViewer(context: Context, bytes: ByteArray) {
+    val holder = remember(bytes) { runCatching { PdfHolder(context, bytes) }.getOrNull() }
+    DisposableEffect(holder) { onDispose { holder?.close() } }
+    if (holder == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("This PDF could not be opened.", style = PebbleType.body, color = pebble.muted)
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(PebbleDim.gutter),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(holder.count) { index ->
+            val page = remember(index) { holder.render(index) }
+            if (page != null) {
+                Image(
+                    bitmap = page,
+                    contentDescription = "Page ${index + 1}",
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextFileViewer(bytes: ByteArray) {
+    val pal = pebble
+    val text = remember(bytes) { bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = PebbleDim.gutter)
+            .clip(RoundedCornerShape(PebbleDim.tile))
+            .background(pal.panel),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .horizontalScroll(rememberScrollState())
+                .padding(14.dp),
+        ) {
+            Text(
+                text = text,
+                style = PebbleType.body.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
+                color = pal.ink,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebPreview(html: String) {
+    AndroidView(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = PebbleDim.gutter)
+                .clip(RoundedCornerShape(PebbleDim.tile))
+                .background(Color.White),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                webViewClient = WebViewClient()
+            }
+        },
+        update = { web ->
+            if (web.tag != html) {
+                web.tag = html
+                web.loadDataWithBaseURL("https://viewer.local/", html, "text/html", "utf-8", null)
+            }
+        },
+    )
+}
+
+private fun wrapSvg(svg: String): String =
+    "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+        "<style>html,body{margin:0;height:100%;background:#fff;display:flex;align-items:center;justify-content:center}" +
+        "svg{max-width:100%;max-height:100%}</style></head><body>$svg</body></html>"
+
+private data class ZipEntryInfo(val name: String, val size: Long, val text: String?, val isDir: Boolean)
+
+private fun readZip(bytes: ByteArray): List<ZipEntryInfo> {
+    val out = mutableListOf<ZipEntryInfo>()
+    runCatching {
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val dir = entry.isDirectory
+                var text: String? = null
+                if (!dir && entry.size in 0..MAX_ZIP_TEXT_BYTES.toLong()) {
+                    val ext = entry.name.substringAfterLast('.', "").lowercase()
+                    if (ext in textExtensions || ext in setOf("md", "markdown", "html", "htm", "svg")) {
+                        text = runCatching { zip.readBytes().toString(Charsets.UTF_8) }.getOrNull()
+                    }
+                }
+                out += ZipEntryInfo(entry.name, entry.size, text, dir)
+                entry = zip.nextEntry
+            }
+        }
+    }
+    return out
+}
+
+@Composable
+private fun ZipViewer(bytes: ByteArray) {
+    val pal = pebble
+    val entries = remember(bytes) { readZip(bytes) }
+    var selected by remember { mutableStateOf<ZipEntryInfo?>(null) }
+    val current = selected
+    if (current != null && current.text != null) {
+        Column(Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PebblePill(text = "All files", onClick = { selected = null }, icon = PebblifyIcons.ArrowBackIosNew)
+                Text(
+                    current.name.substringAfterLast('/'),
+                    style = PebbleType.row,
+                    color = pal.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            TextFileViewer(current.text.toByteArray(Charsets.UTF_8))
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = PebbleDim.gutter, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        item {
+            Text(
+                text = if (entries.isEmpty()) "This archive is empty." else "${entries.size} entries in this archive",
+                style = PebbleType.caption,
+                color = pal.muted,
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+            )
+        }
+        items(entries) { entry ->
+            PebbleCard {
+                PebbleNavRow(
+                    title = entry.name,
+                    subtitle =
+                        when {
+                            entry.isDir -> "Folder"
+                            entry.text != null -> "Text · tap to read"
+                            else -> formatSize(entry.size)
+                        },
+                    icon = if (entry.isDir) PebblifyIcons.Folder else PebblifyIcons.AttachFile,
+                    chevron = entry.text != null,
+                    onClick = if (entry.text != null) ({ selected = entry }) else null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioPlayer(context: Context, bytes: ByteArray, name: String) {
+    val pal = pebble
+    val uri = remember(bytes) { writeShared(context, name, bytes) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { runCatching { player?.release() } } }
+
+    fun toggle() {
+        if (uri == null) return
+        if (playing) {
+            runCatching { player?.pause() }
+            playing = false
+            return
+        }
+        val ready =
+            player ?: runCatching {
+                MediaPlayer().apply {
+                    setDataSource(context, uri)
+                    prepare()
+                    setOnCompletionListener { playing = false }
+                }
+            }.getOrNull()
+        if (ready != null) {
+            player = ready
+            runCatching { ready.start() }
+            playing = true
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PebbleRoundButton(
+            icon = if (playing) PebblifyIcons.Pause else PebblifyIcons.Play,
+            description = if (playing) "Pause" else "Play",
+            onClick = { toggle() },
+            filled = true,
+            size = 72.dp,
+            iconSize = 30.dp,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(name, style = PebbleType.body, color = pal.muted, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun VideoPlayer(context: Context, bytes: ByteArray, name: String) {
+    val uri = remember(bytes) { writeShared(context, name, bytes) }
+    if (uri == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Could not prepare this video.", style = PebbleType.body, color = pebble.muted)
+        }
+        return
+    }
+    AndroidView(
+        modifier = Modifier.fillMaxSize().padding(PebbleDim.gutter).clip(RoundedCornerShape(PebbleDim.tile)),
+        factory = { ctx ->
+            VideoView(ctx).apply {
+                setVideoURI(uri)
+                setMediaController(MediaController(ctx))
+                start()
+            }
+        },
+    )
+}
+
+@Composable
+private fun OtherFileViewer(onOpenWith: () -> Unit) {
+    val pal = pebble
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(pal.soft), contentAlignment = Alignment.Center) {
+            Icon(PebblifyIcons.AttachFile, null, tint = pal.accentDeep, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("No built-in preview for this file type", style = PebbleType.sheetTitle, color = pal.ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "You can still download it or hand it to another app on the phone.",
+            style = PebbleType.body,
+            color = pal.muted,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        PebblePill(text = "Open with another app", onClick = onOpenWith, icon = PebblifyIcons.Share)
+    }
+}
+
+private fun formatSize(size: Long): String =
+    when {
+        size <= 0 -> ""
+        size < 1024 -> "$size B"
+        size < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", size / 1024.0)
+        else -> String.format(Locale.US, "%.1f MB", size / (1024.0 * 1024.0))
+    }
+
+/** Writes the bytes into the app's cache and returns a shareable content:// URI. */
+private fun writeShared(context: Context, name: String, bytes: ByteArray): Uri? =
+    runCatching {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, sanitizeFileName(name))
+        file.writeBytes(bytes)
+        FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+    }.getOrNull()
+
+private fun shareBytes(context: Context, name: String, mime: String, bytes: ByteArray, openWith: Boolean): Boolean {
+    val uri = writeShared(context, name, bytes) ?: return false
+    return runCatching {
+        val intent =
+            Intent(if (openWith) Intent.ACTION_VIEW else Intent.ACTION_SEND).apply {
+                setDataAndType(uri, mime)
+                if (!openWith) putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        context.startActivity(if (openWith) intent else Intent.createChooser(intent, "Share file").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+}

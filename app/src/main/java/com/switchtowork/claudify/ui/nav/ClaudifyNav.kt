@@ -73,6 +73,7 @@ import com.switchtowork.claudify.ui.screens.chat.ChatScreen
 import com.switchtowork.claudify.ui.screens.chat.ChatViewModel
 import com.switchtowork.claudify.ui.screens.chats.ChatsScreen
 import com.switchtowork.claudify.ui.screens.connectors.ConnectorsScreen
+import com.switchtowork.claudify.ui.screens.fileviewer.FileViewerScreen
 import com.switchtowork.claudify.ui.screens.projects.ProjectScreen
 import com.switchtowork.claudify.ui.screens.projects.ProjectsScreen
 import com.switchtowork.claudify.ui.screens.settings.SettingsScreen
@@ -106,6 +107,7 @@ private const val ROUTE_ABOUT = "about"
 private const val ROUTE_DEVELOPER = "developer"
 private const val ROUTE_UPDATE = "update"
 private const val ROUTE_WHATS_NEW = "whats_new"
+private const val ROUTE_FILE = "file_viewer"
 
 /** Tab ids, in the order of the bottom bar. */
 private const val TAB_CHATS = "tab_chats"
@@ -198,6 +200,7 @@ fun ClaudifyNav(graph: AppGraph) {
                 vm = vm,
                 onBack = { nav.popBackStack() },
                 onOpenArtifact = { id -> nav.navigate("artifact/$id") },
+                onOpenFile = { nav.navigate(ROUTE_FILE) },
                 onNewChat = {
                     val currentId = entry.destination.id
                     nav.navigate("chat/new") {
@@ -229,6 +232,9 @@ fun ClaudifyNav(graph: AppGraph) {
         }
 
         composable(ROUTE_UPDATE) { UpdateScreen(onBack = { nav.popBackStack() }) }
+
+        // The in-app file viewer: the file to show sits in FileViewerStore, set by the card tapped.
+        composable(ROUTE_FILE) { FileViewerScreen(onBack = { nav.popBackStack() }) }
 
         composable(ROUTE_WHATS_NEW) { WhatsNewScreen(onDone = { nav.popBackStack() }) }
 

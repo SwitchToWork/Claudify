@@ -194,6 +194,7 @@ fun ChatFilesSheet(
     downloading: Set<String>,
     downloaded: Set<String>,
     onDownload: (ChatFile) -> Unit,
+    onOpen: (ChatFile) -> Unit = onDownload,
     onDownloadAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -229,7 +230,7 @@ fun ChatFilesSheet(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = file.downloadable && !downloading.contains(file.id)) { onDownload(file) }
+                                    .clickable(enabled = file.downloadable) { onOpen(file) }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

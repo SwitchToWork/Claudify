@@ -76,6 +76,7 @@ import com.switchtowork.claudify.data.model.ArtifactPreview
 import com.switchtowork.claudify.data.model.ArtifactStore
 import com.switchtowork.claudify.data.model.ChatFile
 import com.switchtowork.claudify.data.model.ChatMessage
+import com.switchtowork.claudify.data.model.FileViewerStore
 import com.switchtowork.claudify.data.model.MessageBlock
 import com.switchtowork.claudify.data.model.ModelCatalog
 import com.switchtowork.claudify.data.model.PendingAttachment
@@ -113,10 +114,23 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenArtifact: (String) -> Unit,
     onNewChat: () -> Unit,
+    onOpenFile: () -> Unit = {},
 ) {
     val state = vm.state
     val pal = pebble
     val context = LocalContext.current
+
+    // Tapping a file opens it in the in-app viewer; without a conversation (nothing sent yet) the
+    // old behaviour stays and it downloads instead.
+    val openFile: (ChatFile) -> Unit = { file ->
+        val uuid = state.conversationUuid
+        if (uuid != null && file.downloadable) {
+            FileViewerStore.open(uuid, file)
+            onOpenFile()
+        } else {
+            vm.downloadFile(context, file)
+        }
+    }
     val clipboard = LocalClipboardManager.current
     var input by rememberSaveable { mutableStateOf("") }
     var showModel by remember { mutableStateOf(false) }
@@ -277,6 +291,7 @@ fun ChatScreen(
                                     downloading = state.downloading,
                                     downloaded = state.downloaded,
                                     onDownload = { file -> vm.downloadFile(context, file) },
+                                    onOpenFile = openFile,
                                     speaking = speaker.speakingId == message.uuid,
                                     onSpeak = { text -> speaker.speak(message.uuid, text) },
                                     onRetry =
@@ -434,6 +449,7 @@ fun ChatScreen(
             downloading = state.downloading,
             downloaded = state.downloaded,
             onDownload = { file -> vm.downloadFile(context, file) },
+            onOpen = openFile,
             onDownloadAll = { allFiles.forEach { file -> vm.downloadFile(context, file) } },
             onDismiss = { showFiles = false },
         )
@@ -530,6 +546,7 @@ private fun MessageItem(
     downloading: Set<String>,
     downloaded: Set<String>,
     onDownload: (ChatFile) -> Unit,
+    onOpenFile: (ChatFile) -> Unit = {},
     speaking: Boolean = false,
     onSpeak: (String) -> Unit = {},
     onRetry: (() -> Unit)? = null,
@@ -598,6 +615,7 @@ private fun MessageItem(
                     downloading = downloading.contains(file.id),
                     downloaded = downloaded.contains(file.id),
                     onDownload = { onDownload(file) },
+                    onOpen = { onOpenFile(file) },
                 )
             }
             val replyText = message.blocks.filterIsInstance<MessageBlock.Text>().joinToString("\n\n") { it.text }
@@ -663,6 +681,7 @@ private fun FileCard(
     downloading: Boolean,
     downloaded: Boolean,
     onDownload: () -> Unit,
+    onOpen: () -> Unit = onDownload,
 ) {
     val pal = pebble
     Row(
@@ -670,7 +689,7 @@ private fun FileCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(PebbleDim.panel))
             .background(pal.panel)
-            .clickable(enabled = file.downloadable && !downloading, onClick = onDownload)
+            .clickable(enabled = file.downloadable, onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -698,7 +717,7 @@ private fun FileCard(
             !file.downloadable -> PebbleBadge("Sent as text", tone = PebbleTone.Quiet)
             downloading -> Text("Saving…", style = PebbleType.label, color = pal.muted)
             downloaded -> Icon(PebblifyIcons.CheckCircle, "Downloaded", tint = pal.accent, modifier = Modifier.size(22.dp))
-            else -> PebbleBadge("Download", icon = PebblifyIcons.Download, tone = PebbleTone.Accent)
+            else -> PebbleBadge("Open", icon = PebblifyIcons.Article, tone = PebbleTone.Accent)
         }
     }
 }

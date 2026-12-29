@@ -72,7 +72,8 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   connectors, memory all follow), a trash button removes a non-active one, and Sign out forgets
   only the active account — switching to the next connected one when there is one. Each account
   keeps its own cookie, org and (for API keys) key; a failed sign-in never touches the account
-  already connected.
+  already connected. The in-app login page wipes the WebView's own cookie jar first, so it always
+  opens signed out and a different claude.ai account can be typed in.
 - **Settings → Account** — who is signed in: name, email, organization, plan, sign-in method, sign out.
 - **Settings → Plan & usage** — the subscription (status, renewal, billing interval) and the live
   usage windows from claude.ai's usage page: 5-hour window, weekly all-models, per-model weekly

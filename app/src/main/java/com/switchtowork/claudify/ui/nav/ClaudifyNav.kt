@@ -157,6 +157,10 @@ fun ClaudifyNav(graph: AppGraph) {
             val add = entry.arguments?.getBoolean("add") ?: false
             WebLoginScreen(
                 onBack = { nav.popBackStack() },
+                // Always start the WebView signed out: its jar may still hold a previous session
+                // (from an earlier sign-in or a signed-out account), and claude.ai would just open
+                // that account's home page instead of the login form.
+                freshSession = true,
                 onSignedIn = {
                     if (add) {
                         // Back past the sign-in page to the Account page it was opened from.

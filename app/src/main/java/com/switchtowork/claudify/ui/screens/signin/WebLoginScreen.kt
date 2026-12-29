@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -97,6 +98,13 @@ private fun collectClaudeCookies(currentUrl: String?): String {
 fun WebLoginScreen(
     onBack: () -> Unit,
     onSignedIn: () -> Unit,
+    /**
+     * True when adding another account. The WebView's cookie jar still holds the account that is
+     * already signed in, so claude.ai would just open that account's home page; the jar and the
+     * page storage are wiped first so the login form appears and a different account can sign in.
+     * (The accounts already connected are unaffected — the app sends their saved cookie strings.)
+     */
+    freshSession: Boolean = false,
 ) {
     val graph = LocalAppGraph.current
     val pal = pebble
@@ -172,7 +180,18 @@ fun WebLoginScreen(
                                 }
                             webChromeClient = WebChromeClient()
                             webView = this
-                            loadUrl(LOGIN_URL)
+                            if (freshSession) {
+                                val cookies = CookieManager.getInstance()
+                                WebStorage.getInstance().deleteAllData()
+                                clearCache(true)
+                                clearHistory()
+                                cookies.removeAllCookies {
+                                    cookies.flush()
+                                    loadUrl(LOGIN_URL)
+                                }
+                            } else {
+                                loadUrl(LOGIN_URL)
+                            }
                         }
                     },
                 )

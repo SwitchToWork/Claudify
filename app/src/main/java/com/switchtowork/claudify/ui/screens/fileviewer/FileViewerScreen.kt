@@ -86,13 +86,15 @@ import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /** What kind of file the viewer is showing, from its extension and MIME type. */
-enum class FileKind { IMAGE, PDF, TEXT, MARKDOWN, HTML, SVG, ZIP, AUDIO, VIDEO, OTHER }
+enum class FileKind { IMAGE, PDF, TEXT, MARKDOWN, HTML, SVG, ZIP, DOC, SHEET, SLIDES, EPUB, ARCHIVE, FONT, AUDIO, VIDEO, OTHER }
 
-private val textExtensions =
+internal val textExtensions =
     setOf(
         "txt", "csv", "tsv", "json", "xml", "kt", "kts", "java", "py", "js", "ts", "tsx", "jsx", "css",
         "yml", "yaml", "log", "sh", "sql", "c", "cpp", "h", "rb", "go", "rs", "swift", "toml", "ini",
         "gradle", "properties", "conf", "bat", "ps1", "lua", "php", "pl", "dart", "vue", "svelte",
+        "srt", "vtt", "ass", "ssa", "ics", "rst", "tex", "bib", "scss", "less", "graphql", "proto",
+        "cmake", "groovy", "cmd", "cfg", "env", "lock", "diff", "patch", "nfo", "asc", "pem", "pub",
     )
 
 private val audioExtensions = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus")
@@ -106,11 +108,17 @@ fun kindOf(file: ChatFile): FileKind {
     val mime = file.mime.orEmpty().lowercase()
     return when {
         mime.startsWith("image/svg") || ext == "svg" -> FileKind.SVG
-        mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic") -> FileKind.IMAGE
+        mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif") -> FileKind.IMAGE
         mime == "application/pdf" || ext == "pdf" -> FileKind.PDF
         ext in setOf("md", "markdown") -> FileKind.MARKDOWN
-        ext in setOf("html", "htm") -> FileKind.HTML
-        ext == "zip" || mime.contains("zip") -> FileKind.ZIP
+        ext in setOf("html", "htm", "xhtml") -> FileKind.HTML
+        ext in setOf("docx", "doc", "odt", "rtf") -> FileKind.DOC
+        ext in setOf("xlsx", "xlsm", "xls", "ods", "csv", "tsv") -> FileKind.SHEET
+        ext in setOf("pptx", "ppt", "odp") -> FileKind.SLIDES
+        ext == "epub" -> FileKind.EPUB
+        ext in setOf("ttf", "otf") -> FileKind.FONT
+        ext in setOf("zip", "apk", "xapk", "apks", "jar", "aar", "whl", "ipa", "docx", "xlsx", "pptx", "epub") || mime.contains("zip") -> FileKind.ZIP
+        ext in setOf("tar", "gz", "tgz", "bz2", "xz", "7z", "rar") -> FileKind.ARCHIVE
         mime.startsWith("audio/") || ext in audioExtensions -> FileKind.AUDIO
         mime.startsWith("video/") || ext in videoExtensions -> FileKind.VIDEO
         mime.startsWith("text/") || ext in textExtensions -> FileKind.TEXT
@@ -126,7 +134,13 @@ private fun kindLabel(kind: FileKind): String =
         FileKind.MARKDOWN -> "Markdown"
         FileKind.HTML -> "Web page"
         FileKind.SVG -> "SVG image"
-        FileKind.ZIP -> "ZIP archive"
+        FileKind.ZIP -> "Archive"
+        FileKind.DOC -> "Document"
+        FileKind.SHEET -> "Spreadsheet"
+        FileKind.SLIDES -> "Slides"
+        FileKind.EPUB -> "E-book"
+        FileKind.ARCHIVE -> "Archive"
+        FileKind.FONT -> "Font"
         FileKind.AUDIO -> "Audio"
         FileKind.VIDEO -> "Video"
         FileKind.OTHER -> "File"
@@ -289,9 +303,94 @@ private fun FileBody(kind: FileKind, bytes: ByteArray, name: String, context: Co
         FileKind.SVG -> WebPreview(wrapSvg(bytes.toString(Charsets.UTF_8)))
         FileKind.TEXT -> TextFileViewer(bytes)
         FileKind.ZIP -> ZipViewer(bytes)
+        FileKind.DOC -> DocumentText(documentText(bytes, name))
+        FileKind.SHEET -> DocumentText(sheetText(bytes, name))
+        FileKind.SLIDES -> DocumentText(slidesText(bytes, name))
+        FileKind.EPUB -> DocumentText(epubText(bytes))
+        FileKind.ARCHIVE -> ArchiveViewer(bytes)
+        FileKind.FONT -> FontPreview(context, bytes, name)
         FileKind.AUDIO -> AudioPlayer(context, bytes, name)
         FileKind.VIDEO -> VideoPlayer(context, bytes, name)
         FileKind.OTHER -> OtherFileViewer(onOpenWith)
+    }
+}
+
+private fun documentText(bytes: ByteArray, name: String): String? =
+    when (name.substringAfterLast('.', "").lowercase()) {
+        "docx" -> docxText(bytes)
+        "odt" -> odfText(bytes)
+        "rtf" -> rtfText(bytes)
+        else -> null
+    }
+
+private fun sheetText(bytes: ByteArray, name: String): String? =
+    when (name.substringAfterLast('.', "").lowercase()) {
+        "xlsx", "xlsm" -> xlsxText(bytes)
+        "ods" -> odfText(bytes)
+        else -> bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS)
+    }
+
+private fun slidesText(bytes: ByteArray, name: String): String? =
+    when (name.substringAfterLast('.', "").lowercase()) {
+        "pptx" -> pptxText(bytes)
+        "odp" -> odfText(bytes)
+        else -> null
+    }
+
+/** A document pulled out of docx / xlsx / pptx / odt / epub as readable text. */
+@Composable
+private fun DocumentText(text: String?) {
+    val pal = pebble
+    if (text.isNullOrBlank()) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("This document could not be read in the app", style = PebbleType.sheetTitle, color = pal.ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Older binary formats (.doc, .xls, .ppt) have no built-in reader — use Open with another app in the top bar.",
+                style = PebbleType.body,
+                color = pal.muted,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PebbleDim.gutter)) {
+        Text(text, style = PebbleType.body, color = pal.ink)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** A font file shown in its own face: title, alphabet, digits and punctuation. */
+@Composable
+private fun FontPreview(context: Context, bytes: ByteArray, name: String) {
+    val pal = pebble
+    val typeface =
+        remember(bytes) {
+            runCatching {
+                val file = File(context.cacheDir, "viewer-font.ttf").apply { writeBytes(bytes) }
+                android.graphics.Typeface.createFromFile(file)
+            }.getOrNull()
+        }
+    if (typeface == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("This font could not be loaded.", style = PebbleType.body, color = pal.muted)
+        }
+        return
+    }
+    val family = remember(typeface) { FontFamily(typeface) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PebbleDim.gutter),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(name, style = PebbleType.caption, color = pal.muted)
+        Text("The quick brown fox jumps over the lazy dog", style = PebbleType.title, color = pal.ink, fontFamily = family)
+        Text("ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789 !?&@#%", style = PebbleType.body, color = pal.ink, fontFamily = family)
+        Text("Claudify · font preview", style = PebbleType.sheetTitle, color = pal.ink, fontFamily = family)
+        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -431,7 +530,7 @@ private fun wrapSvg(svg: String): String =
         "<style>html,body{margin:0;height:100%;background:#fff;display:flex;align-items:center;justify-content:center}" +
         "svg{max-width:100%;max-height:100%}</style></head><body>$svg</body></html>"
 
-private data class ZipEntryInfo(val name: String, val size: Long, val text: String?, val isDir: Boolean)
+internal data class ZipEntryInfo(val name: String, val size: Long, val text: String?, val isDir: Boolean)
 
 private fun readZip(bytes: ByteArray): List<ZipEntryInfo> {
     val out = mutableListOf<ZipEntryInfo>()
@@ -457,9 +556,21 @@ private fun readZip(bytes: ByteArray): List<ZipEntryInfo> {
 
 @Composable
 private fun ZipViewer(bytes: ByteArray) {
-    val pal = pebble
     val entries = remember(bytes) { readZip(bytes) }
-    var selected by remember { mutableStateOf<ZipEntryInfo?>(null) }
+    ArchiveList(entries)
+}
+
+@Composable
+private fun ArchiveViewer(bytes: ByteArray) {
+    val entries = remember(bytes) { archiveEntries(bytes) }
+    ArchiveList(entries)
+}
+
+/** One archive browser for ZIP, APK/JAR, tar, tar.gz and gz: entries listed, text entries readable. */
+@Composable
+private fun ArchiveList(entries: List<ZipEntryInfo>) {
+    val pal = pebble
+    var selected by remember(entries) { mutableStateOf<ZipEntryInfo?>(null) }
     val current = selected
     if (current != null && current.text != null) {
         Column(Modifier.fillMaxSize().padding(horizontal = PebbleDim.gutter)) {

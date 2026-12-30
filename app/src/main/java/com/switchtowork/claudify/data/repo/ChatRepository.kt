@@ -124,7 +124,7 @@ class ChatRepository(
     suspend fun downloadFile(conversationUuid: String?, file: ChatFile): ByteArray {
         if (!isWeb) throw ClaudeException("Files from an API-key chat are not downloadable here.")
         if (!file.downloadable) throw ClaudeException("“${file.name}” was sent as text — there is no file to download.")
-        return web.downloadFile(conversationUuid, file.fileUuid, file.path, file.kind)
+        return web.downloadFile(conversationUuid, file.fileUuid, file.path, file.kind, file.name)
     }
 
     fun streamWeb(

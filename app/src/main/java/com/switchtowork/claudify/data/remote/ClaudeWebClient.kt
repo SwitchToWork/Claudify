@@ -436,47 +436,121 @@ class ClaudeWebClient(
     }
 
     /**
-     * Fetches a file a message refers to.
-     *
-     * Ordinary files (images, PDFs, file_deliveries) come from /files/{uuid}/contents. A
-     * file_kind "blob" file lives in the conversation's sandbox and is only served by the wiggle
-     * download-file endpoint, which needs the file record's own path — never one built from the
-     * display name.
+     * Fetches a file's bytes. claude.ai addresses the same file in different ways, so three
+     * routes are tried in order:
+     *  1. the sandbox path from the file record, through the conversation's wiggle download-file
+     *     endpoint — the only route for file_kind "blob" (uploads and Claude's outputs);
+     *  2. /files/{uuid}/contents — assistant images, deliveries and tool-result files;
+     *  3. wiggle/list-files — the sandbox is the authority on where a file lives: the record's
+     *     path can be stale, or only a bare name, and a name may differ by underscores.
      */
     suspend fun downloadFile(
         conversationUuid: String?,
         fileUuid: String,
         path: String? = null,
         kind: String? = null,
+        name: String? = null,
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            val wiggleUrl =
-                if (!path.isNullOrBlank() && !conversationUuid.isNullOrBlank()) {
-                    "$BASE/organizations/${org()}/conversations/$conversationUuid/wiggle/download-file" +
-                        "?path=${URLEncoder.encode(path, "UTF-8").replace("+", "%20")}"
-                } else {
-                    null
-                }
-            if (kind == "blob" && wiggleUrl != null) {
-                return@withContext getBytes(Request.Builder().url(wiggleUrl).claude(accept = "*/*").get().build())
+            val conv = conversationUuid?.takeIf { it.isNotBlank() }
+            var lastError: ClaudeException? = null
+
+            suspend fun tryWiggle(candidate: String): ByteArray? {
+                if (conv == null || candidate.isBlank()) return null
+                return runCatching { wiggleDownload(conv, candidate) }
+                    .onFailure { lastError = it as? ClaudeException ?: lastError }
+                    .getOrNull()
             }
-            try {
-                getBytes(
-                    Request.Builder()
-                        .url("$BASE/organizations/${org()}/files/$fileUuid/contents")
-                        .claude(accept = "*/*")
-                        .get()
-                        .build(),
-                )
-            } catch (e: ClaudeException) {
-                // Older blob records only answer the sandbox endpoint; try it before giving up.
-                if (wiggleUrl != null) {
-                    getBytes(Request.Builder().url(wiggleUrl).claude(accept = "*/*").get().build())
+
+            // 1. the recorded sandbox path — plus the two sandbox roots when the record has only a name.
+            val paths =
+                buildList {
+                    if (!path.isNullOrBlank()) {
+                        add(path)
+                        if (!path.startsWith("/")) {
+                            add("/mnt/user-data/outputs/$path")
+                            add("/mnt/user-data/uploads/$path")
+                        }
+                    }
+                }
+            for (candidate in paths) {
+                tryWiggle(candidate)?.let { return@withContext it }
+            }
+
+            // 2. the uuid-addressed contents endpoint.
+            if (fileUuid.isNotBlank()) {
+                runCatching {
+                    getBytes(
+                        Request.Builder()
+                            .url("$BASE/organizations/${org()}/files/$fileUuid/contents")
+                            .claude(accept = "*/*")
+                            .get()
+                            .build(),
+                    )
+                }.onSuccess { return@withContext it }
+                    .onFailure { lastError = it as? ClaudeException ?: lastError }
+            }
+
+            // 3. ask the sandbox what it holds and match the file by name.
+            if (conv != null) {
+                val resolved = resolveSandboxPath(conv, path, name)
+                if (resolved != null && resolved !in paths) {
+                    tryWiggle(resolved)?.let { return@withContext it }
+                }
+            }
+
+            // Every route came up empty: the file is not in the sandbox any more (or never was).
+            val message = lastError?.message.orEmpty()
+            throw ClaudeException(
+                if (message.contains("404")) {
+                    "This file is no longer in the conversation's sandbox, so Claude has nothing to download for it."
                 } else {
-                    throw e
+                    message.ifBlank { "Claude could not find that (HTTP 404)." }
+                },
+            )
+        }
+
+    private suspend fun wiggleDownload(conversationUuid: String, path: String): ByteArray {
+        val url =
+            "$BASE/organizations/${org()}/conversations/$conversationUuid/wiggle/download-file" +
+                "?path=${URLEncoder.encode(path, "UTF-8").replace("+", "%20")}"
+        return getBytes(Request.Builder().url(url).claude(accept = "*/*").get().build())
+    }
+
+    /** Every sandbox path of a conversation — uploads and outputs. */
+    suspend fun listSandboxFiles(conversationUuid: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val url = "$BASE/organizations/${org()}/conversations/$conversationUuid/wiggle/list-files?prefix="
+            val body =
+                runCatching { execute(Request.Builder().url(url).claude().get().build()) }.getOrNull()
+                    ?: return@withContext emptyList()
+            val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+                ?: return@withContext emptyList()
+            val meta = root.arr("files_metadata") ?: root.arr("files") ?: return@withContext emptyList()
+            meta.mapNotNull { element ->
+                when (element) {
+                    is JsonObject -> element.str("path")
+                    is JsonPrimitive -> element.contentOrNull
+                    else -> null
                 }
             }
         }
+
+    /** The sandbox's own path for a file, found by name (the record's path can be stale). */
+    private suspend fun resolveSandboxPath(conversationUuid: String, storedPath: String?, name: String?): String? {
+        val files = listSandboxFiles(conversationUuid)
+        if (files.isEmpty()) return null
+        if (!storedPath.isNullOrBlank()) {
+            files.firstOrNull { it == storedPath }?.let { return it }
+            files.firstOrNull { it.endsWith(storedPath.trimStart('/')) }?.let { return it }
+        }
+        val base = name?.takeIf { it.isNotBlank() } ?: storedPath?.substringAfterLast('/').orEmpty()
+        if (base.isBlank()) return null
+        files.firstOrNull { it.substringAfterLast('/') == base }?.let { return it }
+        val normalized = base.replace(' ', '_')
+        return files.firstOrNull { it.substringAfterLast('/').replace(' ', '_') == normalized }
+            ?: files.firstOrNull { it.endsWith("/$base") }
+    }
 
     // ── Projects ────────────────────────────────────────────────────────────
 

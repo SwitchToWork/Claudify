@@ -470,7 +470,7 @@ fun ChatScreen(
             downloaded = state.downloaded,
             onDownload = { file -> vm.downloadFile(context, file) },
             onOpen = openFile,
-            onDownloadAll = { allFiles.filter { it.downloadable }.forEach { file -> vm.downloadFile(context, file) } },
+            onDownloadAll = { vm.downloadAll(context, allFiles.filter { it.downloadable }) },
             onDismiss = { showFiles = false },
         )
     }

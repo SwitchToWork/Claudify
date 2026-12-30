@@ -258,6 +258,7 @@ class ChatViewModel(
         if (state.downloading.contains(file.id)) return
         state = state.copy(downloading = state.downloading + file.id, notice = null)
         val appContext = context.applicationContext
+        liveNotify?.downloadStart(file.name)
         viewModelScope.launch {
             runCatching {
                 val bytes = repo.downloadFile(conversationUuid, file)
@@ -265,6 +266,7 @@ class ChatViewModel(
                     saveToDownloads(appContext, file.name, file.mime ?: "application/octet-stream", bytes)
                 }
             }.onSuccess { where ->
+                liveNotify?.downloadDone(where)
                 state =
                     state.copy(
                         downloading = state.downloading - file.id,
@@ -272,11 +274,56 @@ class ChatViewModel(
                         notice = "Saved to $where",
                     )
             }.onFailure { e ->
+                val message = e.message ?: "Could not download ${file.name}."
+                liveNotify?.downloadFailed(message)
                 state =
                     state.copy(
                         downloading = state.downloading - file.id,
-                        notice = e.message ?: "Could not download ${file.name}.",
+                        notice = message,
                     )
+            }
+        }
+    }
+
+    /** Several files in one run: one live notification shows "1 of 3 · name" and fills its bar. */
+    fun downloadAll(context: Context, files: List<ChatFile>) {
+        val pending = files.filter { it.downloadable && !state.downloading.contains(it.id) }
+        if (pending.isEmpty()) return
+        if (pending.size == 1) {
+            downloadFile(context, pending.first())
+            return
+        }
+        val appContext = context.applicationContext
+        state = state.copy(downloading = state.downloading + pending.map { it.id }, notice = null)
+        viewModelScope.launch {
+            liveNotify?.downloadStart(pending.first().name, pending.size)
+            var saved = 0
+            var lastWhere: String? = null
+            var lastError: String? = null
+            pending.forEachIndexed { index, file ->
+                liveNotify?.downloadProgress(index, pending.size, file.name)
+                runCatching {
+                    val bytes = repo.downloadFile(conversationUuid, file)
+                    withContext(Dispatchers.IO) {
+                        saveToDownloads(appContext, file.name, file.mime ?: "application/octet-stream", bytes)
+                    }
+                }.onSuccess { where ->
+                    saved++
+                    lastWhere = where
+                    state = state.copy(downloading = state.downloading - file.id, downloaded = state.downloaded + file.id)
+                }.onFailure { e ->
+                    lastError = e.message ?: "Could not download ${file.name}."
+                    state = state.copy(downloading = state.downloading - file.id)
+                }
+            }
+            if (saved > 0) {
+                val where = lastWhere ?: "Downloads"
+                liveNotify?.downloadDone(where, saved)
+                state = state.copy(notice = if (pending.size > 1) "$saved of ${pending.size} files saved to $where" else "Saved to $where")
+            } else {
+                val message = lastError ?: "Could not download the files."
+                liveNotify?.downloadFailed(message)
+                state = state.copy(notice = message)
             }
         }
     }

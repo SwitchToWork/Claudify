@@ -222,6 +222,7 @@ class FileViewerViewModel(private val graph: AppGraph) : ViewModel() {
     fun download(context: Context) {
         val file = state.file ?: return
         val bytes = state.bytes ?: return
+        graph.liveNotify.downloadStart(file.name)
         viewModelScope.launch {
             val where =
                 withContext(Dispatchers.IO) {
@@ -229,6 +230,7 @@ class FileViewerViewModel(private val graph: AppGraph) : ViewModel() {
                         saveToDownloads(context.applicationContext, file.name, file.mime ?: "application/octet-stream", bytes)
                     }.getOrNull()
                 }
+            if (where != null) graph.liveNotify.downloadDone(where) else graph.liveNotify.downloadFailed("Could not save ${file.name}.")
             state = state.copy(notice = where?.let { "Saved to $it" } ?: "Could not save this file.")
         }
     }

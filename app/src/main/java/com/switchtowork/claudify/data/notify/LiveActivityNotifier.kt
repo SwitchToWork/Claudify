@@ -118,6 +118,106 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
         handler.postDelayed({ stop() }, 20_000)
     }
 
+    // ── File downloads ──────────────────────────────────────────────────────
+
+    private val downloadId = 4102
+    private var dlActive = false
+    private var dlReady = false
+    private var dlCount = 1
+    private var dlProgress = 0
+    private var dlStatus = ""
+
+    /** A file download started (one file, or the first of several). */
+    fun downloadStart(name: String, total: Int = 1) {
+        if (!settings.liveNotificationEnabled) return
+        dlActive = true
+        dlReady = false
+        dlCount = total.coerceAtLeast(1)
+        dlProgress = 0
+        dlStatus = if (dlCount > 1) "Downloading 1 of $dlCount · $name" else "Downloading $name…"
+        postDownload()
+    }
+
+    /** The next file of a multi-file download is starting. */
+    fun downloadProgress(done: Int, total: Int, name: String) {
+        if (!dlActive || dlReady) return
+        dlCount = total.coerceAtLeast(1)
+        dlProgress = ((done.toFloat() / dlCount) * 100).toInt().coerceIn(0, 99)
+        dlStatus =
+            if (dlCount > 1) {
+                "Downloading ${(done + 1).coerceAtMost(dlCount)} of $dlCount · $name"
+            } else {
+                "Downloading $name…"
+            }
+        postDownload()
+    }
+
+    /** Saved: the notification says where, and the system takes it down a minute later. */
+    fun downloadDone(where: String, count: Int = 1) {
+        if (!settings.liveNotificationEnabled) return
+        dlActive = true
+        dlReady = true
+        dlCount = count.coerceAtLeast(1)
+        dlProgress = 100
+        dlStatus = if (count > 1) "$count files saved to $where" else "Saved to $where"
+        postDownload()
+    }
+
+    fun downloadFailed(message: String) {
+        if (!settings.liveNotificationEnabled) return
+        dlActive = true
+        dlReady = true
+        dlStatus = message
+        postDownload()
+    }
+
+    fun cancelDownloads() {
+        dlActive = false
+        dlReady = false
+        runCatching { NotificationManagerCompat.from(context).cancel(downloadId) }
+    }
+
+    private fun postDownload() {
+        if (!dlActive) return
+        if (!settings.liveNotificationEnabled) {
+            cancelDownloads()
+            return
+        }
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        ensureChannel()
+
+        val title = if (dlCount > 1 && !dlReady) "Claudify · $dlCount files" else "Claudify · download"
+        val builder =
+            NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(dlStatus)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setContentIntent(tapIntent())
+                .setRequestPromotedOngoing(true)
+                .setShortCriticalText(if (dlReady) "Saved" else "${dlProgress}%")
+                .addExtras(extras())
+        if (Build.VERSION.SDK_INT >= 36) {
+            builder.setStyle(
+                NotificationCompat.ProgressStyle()
+                    .setProgressSegments(listOf(NotificationCompat.ProgressStyle.Segment(100).setColor(ACCENT)))
+                    .setProgressTrackerIcon(IconCompat.createWithResource(context, R.drawable.ic_launcher_foreground))
+                    .setProgress(if (dlReady) 100 else dlProgress.coerceAtLeast(4)),
+            )
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(dlStatus))
+            if (!dlReady) builder.setProgress(100, dlProgress, false)
+        }
+        if (dlReady) builder.setTimeoutAfter(DOWNLOAD_DONE_TIMEOUT_MS)
+        runCatching { manager.notify(downloadId, builder.build()) }
+    }
+
     private fun schedule() {
         // The stream sends many deltas a second; one post per 400 ms is plenty for a notification.
         handler.removeCallbacks(postRunnable)
@@ -251,6 +351,8 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
     private companion object {
         /** The reply-ready state lingers this long, then the system takes it down by itself. */
         const val READY_TIMEOUT_MS = 15 * 60 * 1000L
+        /** The "Saved" download state lingers a minute. */
+        const val DOWNLOAD_DONE_TIMEOUT_MS = 60 * 1000L
         /** Pebble sage — the segment bar's colour on ColorOS and elsewhere. */
         val ACCENT = 0xFF7C9A6B.toInt()
     }

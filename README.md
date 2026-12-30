@@ -60,6 +60,9 @@ affiliated with, endorsed by, or sponsored by Anthropic.
   the Now Bar shows once the app is in the background) and clears when the chat is opened.
   On Android 16+ the notification carries a ProgressStyle — what ColorOS/OxygenOS Live Alerts
   require — and on Android 15 and below it is a normal ongoing notification with a spinner.
+  File downloads get their own live notification too: "Downloading report.pdf…" / "Downloading 1
+  of 3 · name" with a bar that fills per file, then "Saved to Downloads/Claudify" for a minute
+  (from a file card, Download all in the Files sheet, or the Download button in the viewer).
 - **Live notification** — while a reply streams, a live notification follows it where the phone
   shows live activity: the status-bar chip and lock screen on Android 16 (Live Updates), Samsung's
   Now Bar (One UI 8.5+), OPPO / OnePlus / realme Live Alerts (ColorOS / OxygenOS 16), Xiaomi

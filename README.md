@@ -53,9 +53,13 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Projects** — list, create, rename, delete; edit project instructions; knowledge as text
   documents **and uploaded files** (PDF, images — picked from the phone, uploaded to the project,
   listed and removable); see and start the chats that belong to a project. (claude.ai sign-in only.)
-- **Live activity** — while a reply streams, a live line under the message says what Claude is
-  doing right now: Thinking…, Searching the web…, Running code…, Reading a file…, Building an
-  artifact… — and the tool chips land in the reply as each step finishes.
+- **Live activity** — while a reply streams, a live line inside the reply says what Claude is
+  doing right now: Thinking…, Searching the web…, Running code…, Reading a file…, Sharing
+  files…, Building an artifact… — the chat stays pinned to the bottom so the line is in view,
+  the Thinking panel opens itself while Claude thinks (the summary text streams in), and the
+  tool chips land in the reply as each step finishes. With an API key the request asks for
+  `thinking: {type: adaptive, display: summarized}` because newer models omit the thinking
+  text by default.
 - **Voice input** — the mic button opens the phone's speech recogniser and drops the words into the
   composer.
 - **Voice mode** — the waveform button in the chat top bar turns the chat into a spoken

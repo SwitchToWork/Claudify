@@ -13,6 +13,7 @@ import com.switchtowork.claudify.data.model.ArtifactStore
 import com.switchtowork.claudify.data.model.ChatFile
 import com.switchtowork.claudify.data.model.ChatMessage
 import com.switchtowork.claudify.data.model.MessageBlock
+import com.switchtowork.claudify.data.notify.LiveActivityNotifier
 import com.switchtowork.claudify.data.model.PendingAttachment
 import com.switchtowork.claudify.data.remote.BlockKind
 import com.switchtowork.claudify.data.remote.StreamEvent
@@ -58,6 +59,7 @@ class ChatViewModel(
     private val repo: ChatRepository,
     private val settings: SettingsStore,
     startUuid: String?,
+    private val liveNotify: LiveActivityNotifier? = null,
 ) : ViewModel() {
     private var conversationUuid: String? = startUuid?.takeIf { it.isNotBlank() && it != NEW_CHAT }
     private var leafUuid: String? = null
@@ -169,6 +171,7 @@ class ChatViewModel(
                 attachments = emptyList(),
                 notice = null,
             )
+        liveNotify?.start(state.title)
         sendJob = viewModelScope.launch { runStream(prompt, pending, assistantUuid) }
     }
 
@@ -176,6 +179,7 @@ class ChatViewModel(
         sendJob?.cancel()
         sendJob = null
         state = state.copy(streaming = false, activity = null)
+        liveNotify?.stop()
     }
 
     /** Asks again for the last question: drops the last reply and streams a fresh one. */
@@ -431,13 +435,19 @@ class ChatViewModel(
                 is StreamEvent.Failure -> failure = event.message
             }
             updateAssistant(assistantUuid, blocks, activity, liveFiles)
+            liveNotify?.update(
+                activity,
+                blocks.filterIsInstance<MessageBlock.Thinking>().joinToString("\n") { it.text },
+            )
         }
 
         if (failure != null) {
             state = state.copy(streaming = false, error = failure, activity = null)
+            liveNotify?.stop()
             return
         }
         state = state.copy(streaming = false, activity = null)
+        liveNotify?.stop()
 
         if (repo.isWeb) {
             refreshFromServer(uuid, assistantUuid, blocks)
@@ -505,6 +515,7 @@ class ChatViewModel(
     }
 
     override fun onCleared() {
+        liveNotify?.stop()
         super.onCleared()
         val uuid = conversationUuid
         // An incognito chat is created so Claude can answer, then removed when the screen goes.

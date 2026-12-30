@@ -34,6 +34,8 @@ class AppGraph(context: Context) {
     val chats = ChatRepository(settings, web, api, local)
     val projects = ProjectsRepository(settings, web)
     val account = AccountRepository(settings, web)
+    val liveNotify = LiveActivityNotifier(context.applicationContext, settings)
+
     val updates = UpdateRepository(context.applicationContext, http)
 
     /**

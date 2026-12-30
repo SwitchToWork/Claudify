@@ -1,10 +1,14 @@
 package com.switchtowork.claudify.ui.screens.chat
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -119,6 +123,16 @@ fun ChatScreen(
     val state = vm.state
     val pal = pebble
     val context = LocalContext.current
+
+    // The live notification needs the notification permission on Android 13+; ask on the first send.
+    val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askNotifyPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
 
     // Tapping a file opens it in the in-app viewer; without a conversation (nothing sent yet) the
     // old behaviour stays and it downloads instead.
@@ -366,6 +380,7 @@ fun ChatScreen(
                 onAttach = { picker.launch(arrayOf("image/*", "text/*", "application/json", "application/pdf", "*/*")) },
                 onRemoveAttachment = vm::removeAttachment,
                 onSend = {
+                    askNotifyPermission()
                     vm.send(input)
                     input = ""
                 },

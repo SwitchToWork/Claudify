@@ -53,6 +53,12 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Projects** — list, create, rename, delete; edit project instructions; knowledge as text
   documents **and uploaded files** (PDF, images — picked from the phone, uploaded to the project,
   listed and removable); see and start the chats that belong to a project. (claude.ai sign-in only.)
+- **Live notification** — while a reply streams, a live notification follows it where the phone
+  shows live activity: the status-bar chip and lock screen on Android 16 (Live Updates), Samsung's
+  Now Bar (One UI 8.5+), OPPO / OnePlus / realme Live Alerts (ColorOS / OxygenOS 16), Xiaomi
+  HyperIsland (HyperOS 3) and vivo's island. It shows the step ("Thinking…", "Searching the web…")
+  and the thinking text; it goes up when the reply starts and comes down when it ends. Settings →
+  Chat → Live notification turns it off. (Needs the notification permission on Android 13+.)
 - **Live activity** — while a reply streams, a live line inside the reply says what Claude is
   doing right now: Thinking…, Searching the web…, Running code…, Reading a file…, Sharing
   files…, Building an artifact… — the chat stays pinned to the bottom so the line is in view,

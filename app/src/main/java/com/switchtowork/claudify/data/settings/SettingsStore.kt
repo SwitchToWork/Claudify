@@ -53,6 +53,10 @@ class SettingsStore(context: Context) {
     var incognitoByDefault by mutableStateOf(prefs.getBoolean(KEY_INCOGNITO, false))
         private set
 
+    /** The live notification that follows a reply (step + thinking) in the status bar / Now Bar. */
+    var liveNotificationEnabled by mutableStateOf(prefs.getBoolean(KEY_LIVE_NOTIFY, true))
+        private set
+
     /** True when the chosen sign-in has what it needs. */
     val isSignedIn: Boolean
         get() =
@@ -268,6 +272,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_INCOGNITO, value).apply()
     }
 
+    fun updateLiveNotificationEnabled(value: Boolean) {
+        liveNotificationEnabled = value
+        prefs.edit().putBoolean(KEY_LIVE_NOTIFY, value).apply()
+    }
+
     // ── What's New ──────────────────────────────────────────────────────────
 
     /** The version code whose What's New page was already shown. -1 until the page has run once. */
@@ -317,6 +326,7 @@ class SettingsStore(context: Context) {
         const val KEY_DEFAULT_MODEL = "default_model"
         const val KEY_INCOGNITO = "incognito_default"
         const val KEY_WHATS_NEW_SEEN = "whats_new_seen_code"
+        const val KEY_LIVE_NOTIFY = "live_notification"
         const val KEY_ACCOUNTS = "accounts"
         const val KEY_ACTIVE_ACCOUNT = "active_account"
     }

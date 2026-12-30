@@ -193,7 +193,7 @@ fun ClaudifyNav(graph: AppGraph) {
                 viewModel(
                     factory =
                         viewModelFactory {
-                            initializer { ChatViewModel(graph.chats, graph.settings, uuid) }
+                            initializer { ChatViewModel(graph.chats, graph.settings, uuid, graph.liveNotify) }
                         },
                 )
             ChatScreen(

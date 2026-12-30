@@ -256,6 +256,17 @@ fun SettingsScreen(
                             checked = settings.incognitoByDefault,
                             onCheckedChange = settings::updateIncognitoByDefault,
                         )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleToggleRow(
+                            icon = PebblifyIcons.Campaign,
+                            title = "Live notification",
+                            subtitle = "Follows a reply in the status bar, lock screen and Now Bar — the step and the thinking",
+                            checked = settings.liveNotificationEnabled,
+                            onCheckedChange = { value ->
+                                settings.updateLiveNotificationEnabled(value)
+                                if (!value) graph.liveNotify.stop()
+                            },
+                        )
                     }
                 }
 

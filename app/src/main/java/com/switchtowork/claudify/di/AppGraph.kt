@@ -1,6 +1,7 @@
 package com.switchtowork.claudify.di
 
 import android.content.Context
+import com.switchtowork.claudify.data.notify.LiveActivityNotifier
 import com.switchtowork.claudify.data.remote.AnthropicClient
 import com.switchtowork.claudify.data.remote.ClaudeException
 import com.switchtowork.claudify.data.remote.ClaudeWebClient

@@ -307,12 +307,15 @@ class ChatViewModel(
     /** The live line under the reply while Claude works: what the tool call in flight is doing. */
     private fun toolActivityLabel(name: String?): String =
         when (name) {
-            "web_search" -> "Searching the web…"
+            "web_search", "search" -> "Searching the web…"
             "bash_tool", "bash" -> "Running a command…"
             "repl", "repl_v0", "code_execution" -> "Running code…"
-            "view" -> "Reading a file…"
-            "create_file", "str_replace", "edit_file" -> "Editing a file…"
+            "view", "read_file" -> "Reading a file…"
+            "create_file", "str_replace", "edit_file", "str_replace_editor", "write_file" -> "Editing a file…"
             "artifacts" -> "Building an artifact…"
+            "present_files" -> "Sharing files…"
+            "web_fetch", "fetch" -> "Reading a web page…"
+            "computer" -> "Using the browser…"
             null -> "Working…"
             else -> "Using ${name.replace('_', ' ')}…"
         }
@@ -392,11 +395,13 @@ class ChatViewModel(
                 }
                 is StreamEvent.ThinkingDelta -> {
                     activity = "Thinking…"
-                    val last = blocks.lastOrNull()
-                    if (last is MessageBlock.Thinking) {
-                        blocks[blocks.lastIndex] = last.copy(text = last.text + event.text)
-                    } else {
-                        blocks += MessageBlock.Thinking(event.text)
+                    if (event.text.isNotEmpty()) {
+                        val last = blocks.lastOrNull()
+                        if (last is MessageBlock.Thinking) {
+                            blocks[blocks.lastIndex] = last.copy(text = last.text + event.text)
+                        } else {
+                            blocks += MessageBlock.Thinking(event.text)
+                        }
                     }
                 }
                 is StreamEvent.BlockStart -> {
@@ -448,9 +453,22 @@ class ChatViewModel(
         val thread = runCatching { repo.getConversation(uuid) }.getOrNull() ?: return
         leafUuid = thread.leafMessageUuid ?: assistantUuid
         val fetched = thread.messages
-        // The server can still be saving the last turn; never lose what was just streamed.
+        // The server can still be saving the last turn; never lose what was just streamed. And if
+        // the stored message has no thinking text (the server may omit it), keep what streamed in.
         val messages =
-            if (fetched.size >= state.messages.size) fetched else state.messages
+            if (fetched.size >= state.messages.size) {
+                fetched.map { stored ->
+                    val streamed = state.messages.firstOrNull { it.uuid == stored.uuid } ?: return@map stored
+                    val thinking = streamed.blocks.filterIsInstance<MessageBlock.Thinking>()
+                    if (thinking.isNotEmpty() && stored.blocks.none { it is MessageBlock.Thinking }) {
+                        stored.copy(blocks = thinking + stored.blocks)
+                    } else {
+                        stored
+                    }
+                }
+            } else {
+                state.messages
+            }
         state =
             state.copy(
                 title = thread.name.takeIf { it.isNotBlank() } ?: state.title,

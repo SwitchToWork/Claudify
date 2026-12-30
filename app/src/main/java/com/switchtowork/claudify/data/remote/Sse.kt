@@ -68,7 +68,9 @@ object ClaudeStreamParser {
                 val delta = obj["delta"] as? JsonObject
                 when (delta?.str("type")) {
                     "text_delta" -> listOfNotNull(delta.str("text")?.takeIf { it.isNotEmpty() }?.let { StreamEvent.TextDelta(it) })
-                    "thinking_delta" -> listOfNotNull(delta.str("thinking")?.takeIf { it.isNotEmpty() }?.let { StreamEvent.ThinkingDelta(it) })
+                    // An empty thinking_delta is still progress: newer models send empty ones while
+                    // they think and only fill the summary in later.
+                    "thinking_delta" -> listOf(StreamEvent.ThinkingDelta(delta.str("thinking").orEmpty()))
                     "input_json_delta" ->
                         listOfNotNull(delta.str("partial_json")?.let { StreamEvent.InputJsonDelta(index, it) })
                     else -> emptyList()

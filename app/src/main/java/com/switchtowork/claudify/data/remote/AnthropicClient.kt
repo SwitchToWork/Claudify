@@ -107,6 +107,18 @@ class AnthropicClient(
                     put("max_tokens", request.maxTokens)
                     put("stream", true)
                     request.system?.takeIf { it.isNotBlank() }?.let { put("system", it) }
+                    // Newer models think by default but omit the thinking text unless a display is
+                    // asked for; "summarized" is what makes thinking_delta carry a summary. Haiku
+                    // does not take adaptive thinking, so it is left alone.
+                    if (!request.model.contains("haiku", ignoreCase = true)) {
+                        put(
+                            "thinking",
+                            buildJsonObject {
+                                put("type", "adaptive")
+                                put("display", "summarized")
+                            },
+                        )
+                    }
                     put(
                         "messages",
                         buildJsonArray {

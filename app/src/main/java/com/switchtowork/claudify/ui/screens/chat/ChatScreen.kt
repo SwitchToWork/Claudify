@@ -227,8 +227,9 @@ fun ChatScreen(
         if (state.messages.isEmpty() || !followingTail) return@LaunchedEffect
         runCatching {
             if (state.streaming) {
-                // Instant while text pours in: an animation restarted on every delta would stutter.
-                listState.scrollToItem(state.messages.lastIndex)
+                // Instant while text pours in (an animation restarted on every delta would stutter),
+                // and offset far past the top so the list sits at its bottom — the live line in view.
+                listState.scrollToItem(state.messages.lastIndex, scrollOffset = 100_000)
             } else {
                 listState.animateScrollToItem(state.messages.lastIndex)
             }
@@ -287,6 +288,12 @@ fun ChatScreen(
                                 MessageItem(
                                     message = message,
                                     streaming = state.streaming,
+                                    liveActivity =
+                                        if (state.streaming && message.uuid == state.messages.lastOrNull()?.uuid) {
+                                            state.activity ?: "Working…"
+                                        } else {
+                                            null
+                                        },
                                     onOpenArtifact = onOpenArtifact,
                                     downloading = state.downloading,
                                     downloaded = state.downloaded,
@@ -315,11 +322,6 @@ fun ChatScreen(
                                             )
                                         }
                                     }
-                                }
-                            }
-                            if (state.streaming) {
-                                item(key = "activity") {
-                                    Box(Modifier.animateItem()) { ActivityRow(state.activity ?: "Working…") }
                                 }
                             }
                             item { Spacer(Modifier.height(8.dp)) }
@@ -542,6 +544,7 @@ private fun EmptyChat(incognito: Boolean, onSuggestion: (String) -> Unit) {
 private fun MessageItem(
     message: ChatMessage,
     streaming: Boolean,
+    liveActivity: String? = null,
     onOpenArtifact: (String) -> Unit,
     downloading: Set<String>,
     downloaded: Set<String>,
@@ -609,8 +612,10 @@ private fun MessageItem(
                 )
             }
             message.blocks.forEach { block ->
-                BlockView(block, onOpenArtifact)
+                BlockView(block, onOpenArtifact, live = liveActivity != null)
             }
+            // The live line sits inside the streaming reply, so it is always in view as the reply grows.
+            if (liveActivity != null) ActivityRow(liveActivity)
             // Files the reply produced or delivered, each one tap away from the Downloads folder.
             message.files.forEach { file ->
                 FileCard(
@@ -735,10 +740,10 @@ private fun formatBytes(size: Long?): String {
 }
 
 @Composable
-private fun BlockView(block: MessageBlock, onOpenArtifact: (String) -> Unit) {
+private fun BlockView(block: MessageBlock, onOpenArtifact: (String) -> Unit, live: Boolean = false) {
     when (block) {
         is MessageBlock.Text -> MarkdownText(block.text)
-        is MessageBlock.Thinking -> ThinkingBlock(block.text)
+        is MessageBlock.Thinking -> ThinkingBlock(block.text, live = live)
         is MessageBlock.Artifact -> ArtifactCard(block) { onOpenArtifact(block.id) }
         is MessageBlock.Tool -> PebbleBadge(toolLabel(block.name), icon = PebblifyIcons.Bolt, tone = PebbleTone.Quiet)
         is MessageBlock.Image -> PebbleBadge(block.name, icon = PebblifyIcons.Image, tone = PebbleTone.Quiet)
@@ -780,9 +785,12 @@ private fun toolLabel(name: String): String =
     }
 
 @Composable
-private fun ThinkingBlock(text: String) {
+private fun ThinkingBlock(text: String, live: Boolean = false) {
     val pal = pebble
-    var open by remember { mutableStateOf(false) }
+    // Open while Claude is thinking so the text can be read as it arrives; a finished block
+    // starts closed and opens on tap.
+    var open by remember { mutableStateOf(live) }
+    LaunchedEffect(live) { if (live) open = true }
     val rotation by animateFloatAsState(if (open) 90f else 0f, label = "thinkChevron")
     Column(
         Modifier
@@ -799,7 +807,7 @@ private fun ThinkingBlock(text: String) {
         ) {
             Icon(PebblifyIcons.AutoAwesome, null, tint = pal.muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Thinking", style = PebbleType.label, color = pal.muted, modifier = Modifier.weight(1f))
+            Text(if (live) "Thinking…" else "Thinking", style = PebbleType.label, color = pal.muted, modifier = Modifier.weight(1f))
             Icon(
                 PebblifyIcons.Chevron,
                 null,

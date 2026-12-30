@@ -11,27 +11,29 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.switchtowork.claudify.MainActivity
 import com.switchtowork.claudify.R
 import com.switchtowork.claudify.data.settings.SettingsStore
 
 /**
- * The live notification that follows a reply while it streams: the step Claude is on and the
- * thinking text, kept where the phone shows live activity — Android 16 Live Updates (Pixel and
- * stock Android), Samsung's Now Bar (One UI 8.5+), OPPO / OnePlus / realme Live Alerts (ColorOS
- * and OxygenOS 16), Xiaomi's HyperIsland (HyperOS 3) and vivo's OriginOS island.
+ * The live notification that follows a reply: the step Claude is on and the thinking text, kept
+ * where the phone shows live activity —
  *
- * It is a plain NotificationCompat notification, no new dependency: the Live Updates contract is
- * a set of extras and flags —
- *  - ongoing, a content title, a standard style (BigTextStyle) and no custom view;
- *  - the promotion request in the `android.requestPromotedOngoing` extra;
- *  - the status-bar chip text in the `android.shortCriticalText` extra;
- *  - the sub text (what ColorOS's Live Alerts card reads) and the big text (what everything else
- *    expands to);
- *  - and, on Samsung only, the Now Bar automation extra that admits the post to One UI's own
- *    pipeline, which otherwise ignores a plain promoted notification.
+ *  - Android 16+ Live Updates (Pixel and stock Android 16/17): promoted ongoing notification,
+ *    status-bar chip, lock screen card;
+ *  - Samsung One UI 8.5/9 (Android 16/17): the Now Bar — also carries the Now Bar automation
+ *    extras, and the app should be allowed in Developer options → "Live notifications for all
+ *    apps" (One UI only shows third-party live notifications once that is on);
+ *  - OPPO / OnePlus / realme ColorOS 16/17, OxygenOS 16/17: Live Alerts — which only promote a
+ *    notification that carries a ProgressStyle, so on API 36+ the rich progress style is used
+ *    (segment bar + tracker icon), with the thinking line in the sub text;
+ *  - Xiaomi HyperOS 3: HyperIsland (reads the short critical text);
+ *  - vivo OriginOS, Honor MagicOS: whatever their island supports.
  *
- * The channel must not be IMPORTANCE_MIN, so it is IMPORTANCE_LOW: no sound, no heads-up.
+ * On every older Android (API 26-35) the same notification is a plain ongoing notification with
+ * an indeterminate progress bar and the big-text detail — a live progress notification there is
+ * just that. No OEM code is needed for that path.
  */
 class LiveActivityNotifier(private val context: Context, private val settings: SettingsStore) {
     private val channelId = "claudify_live"
@@ -40,9 +42,11 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
     private val postRunnable = Runnable { postNow() }
 
     private var active = false
+    private var ready = false
     private var chatTitle = ""
     private var step = "Thinking…"
     private var thinking: String? = null
+    private var startedAt = 0L
     private var lastPost = 0L
 
     private val isSamsung: Boolean = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
@@ -51,16 +55,18 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
     fun start(title: String?) {
         if (!settings.liveNotificationEnabled) return
         active = true
+        ready = false
         chatTitle = title?.trim().orEmpty().takeIf { it.isNotEmpty() && it != "New chat" }.orEmpty()
         step = "Thinking…"
         thinking = null
+        startedAt = System.currentTimeMillis()
         handler.removeCallbacks(postRunnable)
         postNow()
     }
 
     /** A step changed or more thinking arrived; posts at most a few times a second. */
     fun update(activity: String?, thinkingText: String?) {
-        if (!active) return
+        if (!active || ready) return
         val newStep = activity?.takeIf { it.isNotBlank() } ?: "Working…"
         val newThinking = thinkingText?.trim()?.takeIf { it.isNotEmpty() }
         if (newStep == step && newThinking == thinking) return
@@ -69,12 +75,47 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
         schedule()
     }
 
-    /** The reply is over (or was stopped): take the live notification down. */
+    /**
+     * The reply is over. The notification stays up as "Reply ready" — that is the state that is
+     * actually visible in the Now Bar / status chip when the app is in the background — and it is
+     * taken down when the chat is opened or after 15 minutes.
+     */
+    fun finish(stopped: Boolean = false) {
+        if (!active) return
+        ready = true
+        step = if (stopped) "Stopped" else "Reply ready"
+        handler.removeCallbacks(postRunnable)
+        postNow()
+    }
+
+    /** The chat is on screen (or the setting was turned off): take the live notification down. */
     fun stop() {
         handler.removeCallbacks(postRunnable)
         if (!active) return
         active = false
+        ready = false
         runCatching { NotificationManagerCompat.from(context).cancel(notificationId) }
+    }
+
+    /** A short demo so the user can check their phone's live surface without waiting on a reply. */
+    fun test() {
+        stop()
+        if (!settings.liveNotificationEnabled) return
+        start("Live notification test")
+        handler.postDelayed(
+            {
+                update("Searching the web…", "Looking through the latest results to answer the question.")
+            },
+            1800,
+        )
+        handler.postDelayed(
+            {
+                update("Reading a file…", "Opening the report and pulling out the numbers that matter.\nThe thinking text streams here as it arrives.")
+            },
+            3600,
+        )
+        handler.postDelayed({ finish() }, 5600)
+        handler.postDelayed({ stop() }, 20_000)
     }
 
     private fun schedule() {
@@ -103,7 +144,6 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(step)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(detail ?: step))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
@@ -111,17 +151,41 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setContentIntent(tapIntent())
-                .addExtras(extras(step))
+                // Android 16 Live Updates: ask the system to promote this ongoing notification, and
+                // give the status-bar chip its short text (ColorOS's capsule reads only this).
+                .setRequestPromotedOngoing(true)
+                .setShortCriticalText(chipText(step))
+                .addExtras(extras())
         if (sub != null) builder.setSubText(sub)
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            // Rich style: ColorOS / OxygenOS only promote a notification that carries a
+            // ProgressStyle, and it is what draws the segment bar there.
+            val style =
+                NotificationCompat.ProgressStyle()
+                    .setProgressSegments(listOf(NotificationCompat.ProgressStyle.Segment(100).setColor(ACCENT)))
+                    .setProgressTrackerIcon(IconCompat.createWithResource(context, R.drawable.ic_launcher_foreground))
+                    .setProgress(if (ready) 100 else progressPercent())
+            builder.setStyle(style)
+        } else {
+            // Before Android 16: an ordinary ongoing notification — big text when expanded, an
+            // indeterminate progress bar while Claude works.
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(detail ?: step))
+            if (!ready) builder.setProgress(0, 0, true)
+        }
+
+        if (ready) builder.setTimeoutAfter(READY_TIMEOUT_MS)
         runCatching { manager.notify(notificationId, builder.build()) }
     }
 
-    private fun extras(step: String): Bundle =
+    /** A bar that fills as the reply goes on, capped so it never looks finished before it is. */
+    private fun progressPercent(): Int {
+        val seconds = ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)
+        return (seconds * 5).toInt().coerceIn(4, 95)
+    }
+
+    private fun extras(): Bundle =
         Bundle().apply {
-            // Android 16 Live Updates: ask the system to promote this ongoing notification.
-            putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-            // The chip beside the clock (kept short so it fits the 96dp chip).
-            putString(EXTRA_SHORT_CRITICAL_TEXT, chipText(step))
             if (isSamsung) {
                 // One UI's Now Bar runs its own pipeline and ignores a plain promoted post; this
                 // pair is what admits it (inert below One UI 8.5, where nothing promotes).
@@ -140,6 +204,8 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
             step.startsWith("Sharing") -> "Share"
             step.startsWith("Building") -> "Build"
             step.startsWith("Using") -> "Use"
+            step.startsWith("Reply") -> "Done"
+            step.startsWith("Stopped") -> "Stop"
             else -> "…"
         }
 
@@ -183,7 +249,9 @@ class LiveActivityNotifier(private val context: Context, private val settings: S
     }
 
     private companion object {
-        const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
-        const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+        /** The reply-ready state lingers this long, then the system takes it down by itself. */
+        const val READY_TIMEOUT_MS = 15 * 60 * 1000L
+        /** Pebble sage — the segment bar's colour on ColorOS and elsewhere. */
+        val ACCENT = 0xFF7C9A6B.toInt()
     }
 }

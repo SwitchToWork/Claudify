@@ -53,6 +53,13 @@ affiliated with, endorsed by, or sponsored by Anthropic.
 - **Projects** — list, create, rename, delete; edit project instructions; knowledge as text
   documents **and uploaded files** (PDF, images — picked from the phone, uploaded to the project,
   listed and removable); see and start the chats that belong to a project. (claude.ai sign-in only.)
+- **Live notification** — (see the Settings → Chat section for the toggle, a Test button and a
+  shortcut to the system's live-update page; on Samsung there is also a shortcut to Developer
+  options → "Live notifications for all apps", which One UI requires for third-party apps.)
+  After the reply ends the notification stays as "Reply ready" for 15 minutes (that is the state
+  the Now Bar shows once the app is in the background) and clears when the chat is opened.
+  On Android 16+ the notification carries a ProgressStyle — what ColorOS/OxygenOS Live Alerts
+  require — and on Android 15 and below it is a normal ongoing notification with a spinner.
 - **Live notification** — while a reply streams, a live notification follows it where the phone
   shows live activity: the status-bar chip and lock screen on Android 16 (Live Updates), Samsung's
   Now Bar (One UI 8.5+), OPPO / OnePlus / realme Live Alerts (ColorOS / OxygenOS 16), Xiaomi

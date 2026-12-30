@@ -134,6 +134,9 @@ fun ChatScreen(
         }
     }
 
+    // Opening the chat clears a finished 'Reply ready' live notification.
+    LaunchedEffect(Unit) { vm.dismissLiveNotification() }
+
     // Tapping a file opens it in the in-app viewer; without a conversation (nothing sent yet) the
     // old behaviour stays and it downloads instead.
     val openFile: (ChatFile) -> Unit = { file ->

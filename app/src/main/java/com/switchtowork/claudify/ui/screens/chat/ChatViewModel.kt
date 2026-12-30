@@ -179,7 +179,12 @@ class ChatViewModel(
         sendJob?.cancel()
         sendJob = null
         state = state.copy(streaming = false, activity = null)
-        liveNotify?.stop()
+        liveNotify?.finish(stopped = true)
+    }
+
+    /** The chat is on screen: any 'Reply ready' live notification has done its job. */
+    fun dismissLiveNotification() {
+        if (!state.streaming) liveNotify?.stop()
     }
 
     /** Asks again for the last question: drops the last reply and streams a fresh one. */
@@ -443,11 +448,11 @@ class ChatViewModel(
 
         if (failure != null) {
             state = state.copy(streaming = false, error = failure, activity = null)
-            liveNotify?.stop()
+            liveNotify?.finish(stopped = true)
             return
         }
         state = state.copy(streaming = false, activity = null)
-        liveNotify?.stop()
+        liveNotify?.finish()
 
         if (repo.isWeb) {
             refreshFromServer(uuid, assistantUuid, blocks)

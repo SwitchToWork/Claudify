@@ -1,5 +1,10 @@
 package com.switchtowork.claudify.ui.screens.settings
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.switchtowork.claudify.BuildConfig
@@ -73,6 +79,7 @@ fun SettingsScreen(
     onOpenWhatsNew: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
+    val context = LocalContext.current
     val settings = graph.settings
     val pal = pebble
     val summaryVm = graphViewModel { SettingsSummaryViewModel(it) }
@@ -267,6 +274,32 @@ fun SettingsScreen(
                                 if (!value) graph.liveNotify.stop()
                             },
                         )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Test live notification",
+                            subtitle = "Posts a sample live notification for a few seconds",
+                            icon = PebblifyIcons.Campaign,
+                            chevron = true,
+                            onClick = { graph.liveNotify.test() },
+                        )
+                        PebbleDivider(startInset = PebbleDim.cardPad)
+                        PebbleNavRow(
+                            title = "Live notification settings",
+                            subtitle = "System page: allow live updates / live alerts for Claudify",
+                            icon = PebblifyIcons.Settings,
+                            chevron = true,
+                            onClick = { openLiveNotificationSettings(context) },
+                        )
+                        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+                            PebbleDivider(startInset = PebbleDim.cardPad)
+                            PebbleNavRow(
+                                title = "Samsung: allow live notifications",
+                                subtitle = "Developer options → “Live notifications for all apps” — One UI needs it for third-party apps",
+                                icon = PebblifyIcons.Settings,
+                                chevron = true,
+                                onClick = { openDeveloperOptions(context) },
+                            )
+                        }
                     }
                 }
 
@@ -359,5 +392,31 @@ fun SettingsScreen(
             },
             onDismiss = { showSignOut = false },
         )
+    }
+}
+
+/** The system page where Live Updates / Live Alerts / Live notifications are allowed for this app. */
+private fun openLiveNotificationSettings(context: Context) {
+    val packageUri = Uri.parse("package:${context.packageName}")
+    val intents =
+        buildList {
+            if (Build.VERSION.SDK_INT >= 36) {
+                add(
+                    Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            }
+            add(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+        }
+    for (intent in intents) {
+        if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
+}
+
+/** One UI gates third-party live notifications behind Developer options → Live notifications for all apps. */
+private fun openDeveloperOptions(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

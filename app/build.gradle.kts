@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.switchtowork.claudify"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.switchtowork.claudify"
